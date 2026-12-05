@@ -71,6 +71,18 @@
       for (let i = 1; i < n; i++) { const k = key(i); if (k !== last) { last = k; tyreReadings.push({ i, rows: at(i) }); } }
     }
 
+    /* Tyre wear, which iRacing also only updates in the pits or on a reset: one entry each time it
+       changes, as the share of tread left (1 = new) per wheel (FL, FR, RL, RR), averaged over the three
+       points across the tread. */
+    const wearReadings = [];
+    if (['LF', 'RF', 'LR', 'RR'].every((w) => v(w + 'wearL') && v(w + 'wearM') && v(w + 'wearR'))) {
+      const cw = ['LF', 'RF', 'LR', 'RR'].map((w) => ['L', 'M', 'R'].map((x) => v(w + 'wear' + x)));
+      const at = (i) => cw.map((a) => (a[0][i] + a[1][i] + a[2][i]) / 3);
+      const key = (i) => cw.map((a) => a[0][i] + ',' + a[1][i] + ',' + a[2][i]).join('|');
+      let last = key(0); wearReadings.push({ i: 0, left: at(0) });
+      for (let i = 1; i < n; i++) { const k = key(i); if (k !== last) { last = k; wearReadings.push({ i, left: at(i) }); } }
+    }
+
     const ch = {
       t, speed: f32(v('Speed')), throttle: f32(v('Throttle')), throttleRaw: f32(v('ThrottleRaw')), brake: f32(v('Brake')), clutch: f32(v('Clutch')),
       steer: scale(v('SteeringWheelAngle'), 180 / Math.PI), gear: f32(v('Gear')), rpm: f32(v('RPM')),
@@ -134,7 +146,7 @@
     const setup = info.CarSetup ? STA.setup.fromIracing(info.CarSetup, {
       car: meta.car, carClass: meta.carClass, track: trackName(meta), name: cleanSetupName(meta.setupName) || runName(meta.recordedAt),
     }) : null;
-    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
+    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, wearReadings, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
   }
 
   /* Name for a setup that only exists inside a telemetry file. */

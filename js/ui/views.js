@@ -558,6 +558,7 @@
       if (x.rearFirst) tags.push(['warn', 'After the rear is settled: the rear slides on this car']);
       if (x.undo) tags.push(['warn', 'Takes back an earlier change']);
       if (x.sideEffect) tags.push(['warn', 'Side effect: ' + x.sideEffect]);
+      if (x.when === 'start' || x.when === 'end') tags.push(['warn', whenTag(x.when, A().stintFor(s))]);
       if (x.bigger) tags.push(['warn', 'Bigger step: one was too small last time']);
       if (x.historyText) tags.push([x.demoted ? 'bad' : 'good', x.historyText]);
       if (x.conflict) tags.push(['warn', 'Works against: ' + x.conflict.join('; ')]);
@@ -600,9 +601,17 @@
     const heldBlock = heldBy.size ? h('div', { class: 'skipped' }, [h('h3', { text: 'Left out on purpose' }),
       h('ul', { class: 'plain' }, Array.from(heldBy, ([why, e]) => h('li', {}, [h('b', { text: Array.from(e.titles).join(', ') + ': ' }), why + '. ', h('span', { class: 'evidence', text: 'The usual answer to ' + Array.from(e.findings).join('; ') + '.' })]))),
       h('p', { class: 'hint', text: 'If you want one anyway, add it under "What you want to try" above and it is weighed against what it costs.' })]) : null;
+    const st = A().stintFor(s), goal = an.goal || 'qualifying';
+    const goalBar = h('div', { class: 'goal-bar', role: 'radiogroup', 'aria-label': 'What the setup is for' }, [h('span', { text: 'Setting up for ' }),
+      ...[['race', 'A race run'], ['qualifying', 'Qualifying']].map(([g, t]) => h('button', { type: 'button', class: 'seg' + (goal === g ? ' on' : ''), role: 'radio', 'aria-checked': goal === g ? 'true' : 'false',
+        disabled: g === 'race' && !st.enough ? true : null, title: g === 'race' && !st.enough ? st.why : null, text: t, onclick: () => { if (goal !== g) { A().setGoal(s, g); ui().adviceChecked = null; render(); } } }))]);
+    const goalText = goal === 'race' && st.enough
+      ? 'Based on ' + an.lapNums.length + ' clean laps from the whole run. No change is offered that makes the ' + st.labels[0].toLowerCase() + ' or the ' + st.labels[1].toLowerCase() + ' worse.'
+      : 'Based on your fastest laps.' + (st.enough ? ' Problems that only show on a full tank are ranked down.' : '');
     view().appendChild(h('section', { class: 'panel' }, [
       h('h2', { text: 'Changes to make' }),
-      h('p', { class: 'hint', text: (an.lapNums.length === 1 ? 'Lap ' : 'Laps ') + an.lapNums.join(', ') + ' · ' + car + ' at ' + s.trackName + '. Try the ticked ones, drive 3–5 laps, reload.' }),
+      goalBar,
+      h('p', { class: 'hint', text: goalText + ' ' + (an.lapNums.length === 1 ? 'Lap ' : 'Laps ') + an.lapNums.slice().sort((a, b) => a - b).join(', ') + ' · ' + car + ' at ' + s.trackName + '. Try the ticked ones, drive 3–5 laps, reload.' }),
       driveFirst,
       list,
       heldBlock,
@@ -652,7 +661,7 @@
     view().appendChild(h('section', { class: 'panel' }, [
       h('h2', { text: notes.felt.length ? 'What the telemetry shows, and what you felt' : 'What the telemetry shows' }),
       an.findings.length ? h('div', { class: 'findings compact' }, an.findings.map((f) => h('article', { class: 'finding' }, [
-        h('div', { class: 'finding-head' }, [h('h3', { text: f.title }), f.felt ? h('span', { class: 'tag-you', text: 'You felt' }) : f.agreed ? h('span', { class: 'tag-you', text: 'Measured and felt' }) : null, confTag(f.confidence)]),
+        h('div', { class: 'finding-head' }, [h('h3', { text: f.title }), f.felt ? h('span', { class: 'tag-you', text: 'You felt' }) : f.agreed ? h('span', { class: 'tag-you', text: 'Measured and felt' }) : null, f.whenText ? h('span', { class: 'tag-when', text: f.whenText }) : null, confTag(f.confidence)]),
         h('p', {}, [f.detail + ' ', f.causeText ? f.causeText + ' ' : '', h('span', { class: 'evidence', text: f.evidence })]),
       ]))) : h('p', { class: 'empty', text: 'Nothing stands out in these laps.' }),
       an.setAside && an.setAside.length ? h('div', { class: 'skipped' }, [h('h3', { text: 'Set aside: you felt otherwise' }),
@@ -661,7 +670,44 @@
       balance,
     ]));
 
+    view().appendChild(runPanel(s, st, adv));
     if (s.setup) view().appendChild(limitsPanel(s, adv));
+  }
+
+  function whenTag(when, st) {
+    const lone = st && st.labels && st.labels[0] === 'Full tank';
+    return when === 'start' ? (lone ? 'For a full tank' : 'For the start of the run (full tank, fresher tyres)') : (lone ? 'For a light tank' : 'For late in the run (light tank, older tyres)');
+  }
+
+  /* Fuel and tyre wear: how the car changes from the start of a run to the end, and what to do about it. */
+  function runPanel(s, st, adv) {
+    const W = STA.WHEELS, items = [];
+    if (st.fuelPerLap) items.push(h('li', { text: 'Fuel: ' + st.fuelPerLap.toFixed(2) + ' L a lap' + (st.setupFuel ? '. The ' + st.setupFuel.litres.toFixed(1) + ' L in the setup lasts about ' + Math.floor(st.setupFuel.laps) + ' laps.' : '.') }));
+    if (st.wear) {
+      const per = st.wear.per, fr = (per[0] + per[1]) / 2, rr = (per[2] + per[3]) / 2;
+      const which = fr > 0 && rr > 0 ? (rr >= 1.2 * fr ? ' The rears wear ' + (rr / fr).toFixed(1) + ' times as fast as the fronts.' : fr >= 1.2 * rr ? ' The fronts wear ' + (fr / rr).toFixed(1) + ' times as fast as the rears.' : ' Front and rear wear about evenly.') : '';
+      items.push(h('li', { text: 'Tyre wear per lap: ' + W.map((w, i) => w + ' ' + per[i].toFixed(2) + '%').join(', ') + '.' + which + ' ' + (st.wear.source === 'pit' ? 'From the readings iRacing took in the pits after lap ' + st.wear.afterLap + ' (' + st.wear.laps + ' laps).' : 'Over ' + st.wear.laps + ' clean laps.') }));
+    } else items.push(h('li', { text: s.meta.sim === 'iracing' ? 'Tyre wear: iRacing only takes wear readings in the pits. Stop in your pit box after a run to get them.' : 'Tyre wear: not in this recording.' }));
+    const lines = st.enough ? st.text : [];
+    const oneEnd = adv.suggestions.filter((x) => x.when === 'start' || x.when === 'end');
+    const inCar = oneEnd.filter((x) => x.role === 'brakeBias' || x.role === 'tc' || x.role === 'abs');
+    const advice = [];
+    if (st.enough) {
+      const looser = st.shifts.filter((x) => x.d < 0).length + (st.slides || []).filter((x) => x.to > x.from).length, tighter = st.shifts.filter((x) => x.d > 0).length;
+      if (looser && !tighter) advice.push('The car gets looser as the run goes on. For a race, set it up so the end of the run is safe and live with a little more push at the start; for qualifying, the light-tank laps are what you will have.');
+      else if (tighter && !looser) advice.push('The car pushes more as the run goes on. For a race, set it up a little loose at the start; for qualifying, the light-tank laps are what you will have.');
+      else if (tighter && looser) advice.push('The balance moves in different directions in different corners as the run goes on, so a race setup has to sit between the two ends.');
+      if (inCar.length) advice.push(inCar.map((x) => x.title.toLowerCase()).join(' and ').replace(/^./, (c) => c.toUpperCase()) + ' only help one end of the run. If the car lets you change them from the cockpit, change them as the run goes on instead of in the garage.');
+      if ((st.text || []).some((l) => l.kind === 'ride')) advice.push('Ride heights in the garage are set with the fuel in the setup. Set them for the heaviest fuel you will run, or the car will touch the ground in the first laps.');
+    }
+    return h('section', { class: 'panel' }, [
+      h('h2', { text: 'Fuel and tyre wear' }),
+      h('ul', { class: 'plain' }, items),
+      st.enough ? h('h3', { class: 'sub', text: st.labels[0] + ' against ' + st.labels[1].toLowerCase() }) : null,
+      st.enough ? h('p', { class: 'hint', text: st.together ? 'In one run the fuel burns off while the tyres wear, so a recording cannot tell the two apart. What it shows is how the car differs between the two ends of the run.' : 'The tyres are about the same age in both groups, so what differs is the fuel load.' }) : h('p', { class: 'hint', text: st.why || '' }),
+      lines.length ? h('ul', { class: 'plain' }, lines.map((l) => h('li', { text: l.text }))) : null,
+      advice.length ? h('div', { class: 'drive-first' }, [h('h3', { text: 'What it means for the setup' }), h('ul', { class: 'plain' }, advice.map((t) => h('li', { text: t })))]) : null,
+    ]);
   }
 
   /* What the driver felt in this run, and the changes they want to try, with the app's verdict on each. */

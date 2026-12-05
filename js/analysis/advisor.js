@@ -260,13 +260,15 @@
     const st = {};
     for (const ph of PH) st[ph] = { us: { low: 0, medium: 0, high: 0 }, os: { low: 0, medium: 0, high: 0 }, idx: {}, felt: {} };
     st.exit.power = 0;
-    const M = analysis.balance && analysis.balance.matrix;
-    if (M) for (const ph of PH) for (const b of BD) {
+    // For a race the start and the end of the run are checked as well (stint.js): a change must not
+    // make either end worse. Each part of the corner takes the end of the run where it leans furthest.
+    const mats = analysis.balance ? [analysis.balance.matrix].concat(analysis.balance.ends || []).filter(Boolean) : [];
+    for (const M of mats) for (const ph of PH) for (const b of BD) {
       const v = M[ph][b] && M[ph][b].idx;
       if (v == null) continue;
-      st[ph].idx[b] = v;
-      st[ph].us[b] = U.clamp((v - 0.15) / 0.5, 0, 1);   // +25% reads 0.2, +40% reads 0.5
-      st[ph].os[b] = U.clamp((-v - 0.03) / 0.3, 0, 1);  // −10% reads 0.23
+      const us = U.clamp((v - 0.15) / 0.5, 0, 1), os = U.clamp((-v - 0.03) / 0.3, 0, 1); // +25% reads 0.2, +40% 0.5; −10% reads 0.23
+      if (us > st[ph].us[b] || (us === 0 && os === 0 && st[ph].idx[b] == null)) { st[ph].us[b] = Math.max(st[ph].us[b], us); if (us > 0 || st[ph].idx[b] == null) st[ph].idx[b] = v; }
+      if (os > st[ph].os[b]) { st[ph].os[b] = os; if (!(st[ph].us[b] > os)) st[ph].idx[b] = v; }
     }
     for (const f of analysis.findings || []) {
       const w = f.raw != null ? f.raw : f.severity || 0;
@@ -707,6 +709,12 @@
     const tier = (s) => (s.fix ? 3 : s.demoted ? 0 : s.rearFirst ? 0.5 : s.primary ? 2 : 1);
     suggestions.sort((a, b) => tier(b) - tier(a) || b.score - a.score);
     suggestions.forEach((s, i) => { s.rank = i + 1; });
+    // Which part of the run each change is for (stint.js marks the findings).
+    const whenOf = new Map((analysis.findings || []).map((f) => [f.id, f.when || 'both']));
+    for (const s of suggestions) {
+      const w = new Set(s.findingIds.map((id) => whenOf.get(id) || 'both'));
+      s.when = w.size === 1 ? Array.from(w)[0] : 'both';
+    }
     // A change left out for one problem but offered for another, or put in as the driver's own idea, is not "left out".
     const offered = new Set(suggestions.map((s) => s.blockKey + '|' + s.title).concat(suggestions.map((s) => titleFor(s.role, s.dir, s.axle))));
     for (const h of held) h.items = h.items.filter((i) => !offered.has(i.title));

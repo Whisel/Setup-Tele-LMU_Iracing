@@ -111,8 +111,27 @@
 
   /* Handling analysis is cached per session; the advice is rebuilt each time because it
      depends on what the driver has marked as not possible on this car. */
+  /* What the setup is for: 'race' (the whole run, both ends of it) or 'qualifying' (the fastest laps).
+     Kept per car; until the driver picks, a recording with a proper run is read as a race. */
+  function goalStore() { try { return JSON.parse(localStorage.getItem('sta-goal') || '{}'); } catch (e) { return {}; } }
+  function stintFor(session) {
+    if (!state.stint) state.stint = new Map();
+    if (!state.stint.has(session.id)) state.stint.set(session.id, STA.stint.compare(session));
+    return state.stint.get(session.id);
+  }
+  function goalFor(session) { const g = goalStore()[session.meta.sim + '|' + session.meta.car]; return g === 'race' || g === 'qualifying' ? g : STA.stint.goalDefault(stintFor(session)); }
+  function setGoal(session, goal) {
+    const all = goalStore(); all[session.meta.sim + '|' + session.meta.car] = goal;
+    try { localStorage.setItem('sta-goal', JSON.stringify(all)); } catch (e) { /* storage may be off */ }
+    state.analysis.delete(session.id); state.tech.delete(session.id);
+  }
+
   function analysisFor(session) {
-    if (!state.analysis.has(session.id)) state.analysis.set(session.id, STA.handling.analyse(session));
+    const goal = goalFor(session);
+    if (!state.analysis.has(session.id) || state.analysis.get(session.id).goal !== goal) {
+      const c = stintFor(session);
+      state.analysis.set(session.id, STA.stint.apply(STA.handling.analyse(session, STA.stint.lapsFor(session, c, goal)), c, goal));
+    }
     const an = state.analysis.get(session.id);
     const sim = session.meta.sim, car = session.meta.car;
     // What earlier sessions with this car say about each kind of change.
@@ -613,5 +632,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, speed, speedUnit, simName, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, speed, speedUnit, simName, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);

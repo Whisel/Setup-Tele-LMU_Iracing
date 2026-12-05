@@ -418,6 +418,49 @@ throttle too early follows the ticked changes run after run: the front bar is so
 twice (the push mid-corner goes from 63% to nothing), traction control raised twice, rear
 toe once, and on the fourth run the app stops changing the car.
 
+## Fuel, tyre wear, and race or qualifying
+
+The Setup advice tab asks what the setup is for:
+
+- **A race run** draws the advice from clean laps across the whole run (up to 12, spread
+  from the first to the last), and checks every change against both ends of the run: a
+  change that cures a push on a full tank but loosens the rear on the last laps is left
+  out, with the reason.
+- **Qualifying** draws it from your fastest laps, as before. Problems that only show on a
+  full tank are marked and count half.
+
+A recording with at least eight clean laps over which the fuel drops by a quarter or more
+starts on *A race run*; anything shorter starts on *Qualifying* (and *A race run* is greyed
+out, with the reason). Your choice is kept per car.
+
+**Fuel and tyre wear** (a panel on the same tab) shows:
+
+- fuel used per lap, and how many laps the fuel in the setup lasts;
+- tyre wear per lap for each tyre and which axle wears faster. Le Mans Ultimate records
+  wear all the time; iRacing only when the car stops in its pit box, so it needs a stop
+  after the run;
+- the start of the run against the end: balance in each part of the corner and speed
+  band, how often the rear slides, peak grip, lowest ride height and average lap time.
+
+Within one run the fuel burns off while the tyres wear, so a recording cannot say how much
+of a change comes from each. The panel says so, and labels the two groups "start of the
+run" and "end of the run". Where the tyres are the same age in both (separate runs on
+different fuel loads), it labels them "full tank" and "light tank" instead. If one axle
+wears much faster and its end of the car gives up as the run goes on, it says the two fit.
+
+Findings and changes that only show at one end of the run carry a tag ("For late in the
+run (light tank, older tyres)"). When those are brake bias or traction control, the panel
+suggests changing them from the cockpit during the run instead of in the garage. When the
+car rides lower on a full tank, it reminds you to set ride heights for the heaviest fuel
+you will run.
+
+On the real recordings: the BMW M Hybrid V8 at Sebring goes from +52% mid-corner push at
+the start of a 14-lap run to −39% on slow-corner exits at the end, with rear sliding rising
+in every part of the corner; the race advice leaves out every change that would loosen the
+rear and tags the brake-bias change as for late in the run. The F4 at Tsukuba (pit wear
+readings) wears its left tyres faster than its right ones. The LMU file has the live wear
+(fronts 1.4 times as fast as the rears) but only four clean laps, too few to compare.
+
 ## Car limits
 
 A suggestion is never allowed to take a setting past what the car allows, and a setting
@@ -750,6 +793,10 @@ the last value in the file; with no pit reading they are left out rather than gu
   throttle" (three quarters of the sliding with the throttle on) and for stopping (two
   steps of one setting, three steps in all) were set from three real iRacing recordings
   and a simulation; none of this has been checked on a run of your own sessions yet.
+- **Fuel and tyre wear are not separated.** In one run they change together. Telling them
+  apart needs runs that start on different fuel loads with tyres of the same age (or the
+  reverse); the comparison labels the groups by what actually differs but does not yet
+  model each effect on its own.
 - **Le Mans Ultimate has no slip-angle channels**, so the cause of oversteer there is read
   from the pedals at the moments the steering shows it, which is coarser.
 
@@ -781,8 +828,9 @@ command).
     js/model/setup.js     setups from both sims, roles, differences
     js/data/car-limits.js per-car limits for iRacing, with their sources
     js/analysis/          handling analysis, advice rules, driving technique, what the
-                          driver felt (feel.js), tyre temperatures (tyres.js), learning
-                          from earlier sessions, baseline
+                          driver felt (feel.js), tyre temperatures (tyres.js), fuel and
+                          tyre wear over a run (stint.js), learning from earlier
+                          sessions, baseline
     js/io/recorder.js     talks to the iRacing recorder on this PC
     recorder/             the iRacing recorder (PowerShell, Windows), with a built-in self-test
     js/store/folders.js   watched folders, the file index, where you left off

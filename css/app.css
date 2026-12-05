@@ -348,3 +348,10 @@ ol.steps li { margin: 0 0 8px; max-width: 75ch; line-height: 1.5; }
 .drive-first li { margin: 0 0 6px; max-width: 92ch; }
 .drive-first .hint { margin: 2px 0 0; }
 
+/* Setup advice: what the setup is for */
+.goal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; font-size: 13px; }
+.goal-bar .seg { border: 1px solid var(--border-strong); background: transparent; color: var(--ink); border-radius: 4px; padding: 3px 10px; cursor: pointer; font: inherit; }
+.goal-bar .seg.on { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 600; }
+.goal-bar .seg[disabled] { opacity: 0.45; cursor: default; }
+.tag-when { font-size: 11.5px; color: var(--ink-2); border: 1px solid var(--border-strong); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+
