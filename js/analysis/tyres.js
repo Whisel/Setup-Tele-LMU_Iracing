@@ -155,7 +155,7 @@
     const readings = (session.tyreReadings || []).slice(1); // the first is whatever the tyres held when recording began
     const out = []; let cur = null, prev = null;
     for (const l of session.laps) {
-      const reset = prev && session.breaks && session.breaks.some((b) => b > prev.i0 && b <= l.i0 + 2 * hz);
+      const reset = prev && session.breaks && session.breaks.some((b) => b > prev.i0 + 2 * hz && b <= l.i0 + 2 * hz); // each reset counts for one lap only
       const read = prev && readings.some((r) => r.i > prev.i1 - 2 * hz && r.i <= l.i0 + 2 * hz);
       if (!cur || startsInPit(l) || reset || read) { cur = { laps: [] }; out.push(cur); }
       const temps = lapAvg(l);

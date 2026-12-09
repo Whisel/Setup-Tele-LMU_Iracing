@@ -440,7 +440,13 @@ out, with the reason). Your choice is kept per car.
   wear all the time; iRacing only when the car stops in its pit box, so it needs a stop
   after the run;
 - the start of the run against the end: balance in each part of the corner and speed
-  band, how often the rear slides, peak grip, lowest ride height and average lap time.
+  band, how often the rear slides, peak grip, ride height in the car's lowest moments (the
+  height it is under for 0.5% of the lap, not one sample) and average lap time.
+
+Tyre age is counted from the last time fresh tyres went on (the tread left goes back up),
+not from the last pass through the pit lane. Where a recording cannot tell, each run is
+taken to start on fresh tyres. A finding is tied to one end of the run only when what it
+measures really differs between the ends, not when it crosses its threshold by a hair.
 
 Within one run the fuel burns off while the tyres wear, so a recording cannot say how much
 of a change comes from each. The panel says so, and labels the two groups "start of the
@@ -815,6 +821,13 @@ the app without your own data:
 The recorder tests itself: `recorder\Start-iRacing-Recorder.cmd -SelfTest` (52 checks; they
 cover everything except the two Windows calls that open iRacing's memory and send the
 command).
+
+## Working on this with Claude
+
+`CLAUDE.md` in the repository root holds the working rules for Claude sessions on this
+project, including the table that decides which model a delegated task runs on (planning
+and judgment on the coordinating model, research and reviews on Opus, well-specified small
+tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
 
 ## Layout
 

@@ -90,3 +90,79 @@ test('a change is tagged with the part of the run it is for', async () => {
   const adv = STA.advisor.advise(an, s.setup, {});
   assert.ok(adv.suggestions.length && adv.suggestions.every((x) => x.when === 'end'), adv.suggestions.map((x) => x.title + ' ' + x.when).join(', '));
 });
+
+/* ---------- found by an independent review of this module (see CLAUDE.md, routing record) ---------- */
+
+// Six 100-sample laps at 10 Hz, 2 L a lap; lap 4 starts in the pit lane.
+const pitPass = (extra) => {
+  const laps = [], n = 600, fuel = new Float64Array(n), onPit = new Float64Array(n);
+  for (let k = 0; k < 6; k++) laps.push({ idx: k, num: k + 1, i0: k * 100, i1: k * 100 + 100, complete: true, valid: true, pit: false, time: 90 });
+  for (let i = 0; i < n; i++) fuel[i] = 50 - i * 0.02;
+  for (let i = 300; i < 330; i++) onPit[i] = 1;
+  return Object.assign({ hz: 10, n, laps, breaks: [], ch: { fuel, onPit } }, extra);
+};
+
+test('tyre age restarts when fresh tyres go on, not on every pass through the pit lane', () => {
+  const ages = (s) => STA.stint.conditions(s).map((c) => c.age), runs = (s) => STA.stint.conditions(s).map((c) => c.run);
+  // iRacing took a reading in the pits and the tread had only gone down: same tyres
+  const same = pitPass({ wearReadings: [{ i: 0, left: [1, 1, 1, 1] }, { i: 305, left: [0.97, 0.98, 0.97, 0.98] }] });
+  assert.deepStrictEqual(runs(same), [1, 1, 1, 2, 2, 2], 'still a new run');
+  assert.deepStrictEqual(ages(same), [1, 2, 3, 4, 5, 6], 'but the tyres carry on ageing');
+  assert.deepStrictEqual(STA.stint.tyreChanges(same), []);
+  // the tread went back up: fresh tyres
+  const fresh = pitPass({ wearReadings: [{ i: 0, left: [0.97, 0.98, 0.97, 0.98] }, { i: 305, left: [1, 1, 1, 1] }] });
+  assert.deepStrictEqual(STA.stint.tyreChanges(fresh), [305]);
+  assert.deepStrictEqual(ages(fresh), [1, 2, 3, 1, 2, 3]);
+  // no reading after the first: the recording cannot tell, so each run is taken to start on fresh tyres
+  const unknown = pitPass({ wearReadings: [{ i: 0, left: [1, 1, 1, 1] }] });
+  assert.strictEqual(STA.stint.tyreChanges(unknown), null);
+  assert.deepStrictEqual(ages(unknown), [1, 2, 3, 1, 2, 3]);
+  // a live wear channel (Le Mans Ultimate): a jump up in tread is a tyre change
+  const live = pitPass({});
+  live.ch.tyreWear = [0, 1, 2, 3].map(() => Float64Array.from({ length: 600 }, (_, i) => (i < 310 ? 100 - i * 0.01 : 100 - (i - 310) * 0.01)));
+  assert.deepStrictEqual(ages(live), [1, 2, 3, 1, 2, 3]);
+});
+
+test('live tyre wear per lap is not stretched by a lap that does not count', () => {
+  const s = pitPass({});
+  s.ch.onPit.fill(0);
+  s.ch.tyreWear = [0, 1, 2, 3].map((w) => Float64Array.from({ length: 600 }, (_, i) => 100 - i * 0.005 * (w < 2 ? 2 : 1)));
+  const all = STA.stint.conditions(s), rate = (c) => STA.stint.wearRates(s, c).per.map((x) => +x.toFixed(2));
+  assert.deepStrictEqual(rate(all), [0.99, 0.99, 0.5, 0.5], '0.01% a sample on the fronts over 99 samples');
+  const oneOut = all.map((c) => (c.num === 3 ? Object.assign({}, c, { valid: false }) : c));
+  assert.deepStrictEqual(rate(oneOut), rate(all), 'same rate with lap 3 not counted');
+});
+
+test('a finding is tied to one end of the run only when its measure really differs there', () => {
+  const bottom = { id: 'bottom-rear', kind: 'bottoming', axle: 'rear', title: 'Rear close to the ground at speed', severity: 0.2, confidence: 'low', evidence: '' };
+  const ends = (a, b) => ({ enough: true, labels: ['Start of the run', 'End of the run'], an: [{ findings: [], ride: { rearLowShare: a } }, { findings: [bottom], ride: { rearLowShare: b } }] });
+  // 0.40% of the lap against 0.42%: over the line at one end by a hair
+  const tie = STA.stint.apply({ findings: [Object.assign({}, bottom)], balance: null }, ends(0.0040, 0.0042), 'race');
+  assert.deepStrictEqual([tie.findings[0].when, tie.findings[0].whenText], ['both', undefined]);
+  // 0.2% against 1.5%: a real difference
+  const real = STA.stint.apply({ findings: [Object.assign({}, bottom)], balance: null }, ends(0.002, 0.015), 'race');
+  assert.deepStrictEqual([real.findings[0].when, real.findings[0].whenText], ['end', 'Only late in the run (light tank, older tyres)']);
+  // seen over the laps together but at neither end on its own: no end is named
+  const neither = { enough: true, labels: ['Start of the run', 'End of the run'], an: [{ findings: [] }, { findings: [] }] };
+  const mixed = STA.stint.apply({ findings: [Object.assign({}, bottom)], balance: null }, neither, 'race');
+  assert.deepStrictEqual([mixed.findings[0].when, mixed.findings[0].whenText], ['mixed', undefined]);
+  // a near-tie that the main laps do not show is not added from one end
+  assert.deepStrictEqual(STA.stint.apply({ findings: [], balance: null }, ends(0.0040, 0.0042), 'race').findings, []);
+});
+
+test('a figure taken from one end of the run says which end', () => {
+  const cell = (idx) => ({ n: 100, idx }), mat = (m) => ({ entry: { low: cell(0), medium: cell(0), high: cell(null) }, mid: { low: cell(m), medium: cell(m), high: cell(null) }, exit: { low: cell(0), medium: cell(0), high: cell(null) } });
+  const os = { id: 'os-exit-low', kind: 'oversteer', phase: 'exit', band: 'low', cause: 'power', title: 'Corner exit oversteer in slow corners', severity: 0.4, confidence: 'high' };
+  const text = (ends) => STA.advisor.harmOf('arb', 'rear', '-', os, STA.advisor.stateOf({ findings: [os], balance: { matrix: mat(0.25), ends } })).text;
+  assert.strictEqual(text([mat(0.27), mat(0.37)]), 'would add understeer mid-corner, where the front already pushes (+37% on the light-tank laps)');
+  assert.strictEqual(text([mat(0.45), mat(0.2)]), 'would add understeer mid-corner, where the front already pushes (+45% on the full-tank laps)');
+  assert.strictEqual(text(undefined), 'would add understeer mid-corner, where the front already pushes (+25%)');
+});
+
+test('fuel in the setup is only turned into laps when it is in litres', async () => {
+  const s = await runOf({});
+  const fuel = STA.setup.byRole(s.setup, 'fuel')[0];
+  assert.strictEqual(Math.floor(STA.stint.compare(s).setupFuel.laps), 15);
+  fuel.raw = '15.9 gal';
+  assert.strictEqual(STA.stint.compare(s).setupFuel, undefined);
+});

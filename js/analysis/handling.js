@@ -419,6 +419,7 @@
     /* ---------- ride height ---------- */
     {
       let fMin = Infinity, rMin = Infinity, have = false, fLow = 0, rLow = 0, cnt = 0;
+      const fAll = [], rAll = [];
       for (const g of grids) {
         const f = g.rideH ? [g.rideH[0], g.rideH[1]] : g.rideF ? [g.rideF] : null, r = g.rideH ? [g.rideH[2], g.rideH[3]] : g.rideR ? [g.rideR] : null;
         if (!f || !r) continue; have = true;
@@ -428,11 +429,15 @@
           for (const a of f) if (a[i] < fv) fv = a[i];
           for (const a of r) if (a[i] < rv) rv = a[i];
           if (fv < fMin) fMin = fv; if (rv < rMin) rMin = rv;
+          fAll.push(fv); rAll.push(rv);
           if (fv < 0.004) fLow++; if (rv < 0.004) rLow++;
         }
       }
       if (have && cnt) {
-        out.ride = { frontMinMm: fMin * 1000, rearMinMm: rMin * 1000, frontLowShare: fLow / cnt, rearLowShare: rLow / cnt };
+        // frontLowMm / rearLowMm: the height the car is under for 0.5% of the lap. One sample (the minimum) is
+        // a kerb strike or a spike; this is what comparisons between groups of laps use.
+        out.ride = { frontMinMm: fMin * 1000, rearMinMm: rMin * 1000, frontLowShare: fLow / cnt, rearLowShare: rLow / cnt,
+          frontLowMm: U.percentile(fAll, 0.005) * 1000, rearLowMm: U.percentile(rAll, 0.005) * 1000 };
         for (const [axle, share, mn] of [['front', fLow / cnt, fMin], ['rear', rLow / cnt, rMin]]) {
           if (share > 0.004) out.findings.push({ id: 'bottom-' + axle, kind: 'bottoming', axle, area: 'Ride height', title: (axle === 'rear' ? 'Rear' : 'Front') + ' close to the ground at speed',
             detail: 'Under 4 mm for ' + (share * 100).toFixed(1) + '% of the lap (minimum ' + (mn * 1000).toFixed(1) + ' mm).',

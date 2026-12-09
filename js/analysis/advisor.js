@@ -258,18 +258,20 @@
        power  the rear steps out or spins up on the throttle (exit only) */
   function stateOf(analysis) {
     const st = {};
-    for (const ph of PH) st[ph] = { us: { low: 0, medium: 0, high: 0 }, os: { low: 0, medium: 0, high: 0 }, idx: {}, felt: {} };
+    for (const ph of PH) st[ph] = { us: { low: 0, medium: 0, high: 0 }, os: { low: 0, medium: 0, high: 0 }, idx: {}, src: {}, felt: {} };
     st.exit.power = 0;
     // For a race the start and the end of the run are checked as well (stint.js): a change must not
     // make either end worse. Each part of the corner takes the end of the run where it leans furthest.
     const mats = analysis.balance ? [analysis.balance.matrix].concat(analysis.balance.ends || []).filter(Boolean) : [];
-    for (const M of mats) for (const ph of PH) for (const b of BD) {
+    // src: which laps a figure comes from, so the reason can say so (0 the analysed laps, 1 the full-tank laps, 2 the light-tank laps)
+    mats.forEach((M, k) => { for (const ph of PH) for (const b of BD) {
       const v = M[ph][b] && M[ph][b].idx;
       if (v == null) continue;
       const us = U.clamp((v - 0.15) / 0.5, 0, 1), os = U.clamp((-v - 0.03) / 0.3, 0, 1); // +25% reads 0.2, +40% 0.5; −10% reads 0.23
-      if (us > st[ph].us[b] || (us === 0 && os === 0 && st[ph].idx[b] == null)) { st[ph].us[b] = Math.max(st[ph].us[b], us); if (us > 0 || st[ph].idx[b] == null) st[ph].idx[b] = v; }
-      if (os > st[ph].os[b]) { st[ph].os[b] = os; if (!(st[ph].us[b] > os)) st[ph].idx[b] = v; }
-    }
+      const put = () => { st[ph].idx[b] = v; st[ph].src[b] = k; };
+      if (us > st[ph].us[b] || (us === 0 && os === 0 && st[ph].idx[b] == null)) { st[ph].us[b] = Math.max(st[ph].us[b], us); if (us > 0 || st[ph].idx[b] == null) put(); }
+      if (os > st[ph].os[b]) { st[ph].os[b] = os; if (!(st[ph].us[b] > os)) put(); }
+    } });
     for (const f of analysis.findings || []) {
       const w = f.raw != null ? f.raw : f.severity || 0;
       if ((f.kind === 'wheelspin' && f.axle !== 'front') || f.kind === 'traction' || (f.kind === 'oversteer' && f.cause === 'power' && f.phase !== 'entry')) { st.exit.power = Math.max(st.exit.power, w); continue; }
@@ -294,14 +296,14 @@
       const s = sh[k];
       if (Math.abs(s) < 0.3) return;
       const side = s > 0 ? 'us' : 'os';
-      for (const b of BD) take(st[ph][side][b] * Math.abs(s) * reach[b], { ph, side, band: b, idx: st[ph].idx[b], felt: !!st[ph].felt[side] });
+      for (const b of BD) take(st[ph][side][b] * Math.abs(s) * reach[b], { ph, side, band: b, idx: st[ph].idx[b], src: st[ph].src[b] || 0, felt: !!st[ph].felt[side] });
       // Taking grip or drive from the rear axle of a car that already steps out on the throttle.
       if (ph === 'exit' && s < 0 && st.exit.power && axle !== 'front') take(st.exit.power * Math.abs(s), { ph, side: 'power' });
     });
     if (!worst) return null;
     const pct = (v) => (v > 0 ? '+' : '−') + Math.abs(Math.round(v * 100)) + '%';
     worst.text = worst.side === 'power' ? 'would take traction from the rear, which already steps out on the throttle'
-      : worst.side === 'us' ? 'would add understeer ' + PH_WHERE[worst.ph] + ', where ' + (worst.felt ? 'you already felt it' : 'the front already pushes' + (worst.idx != null && worst.idx >= 0.15 ? ' (' + pct(worst.idx) + ')' : ''))
+      : worst.side === 'us' ? 'would add understeer ' + PH_WHERE[worst.ph] + ', where ' + (worst.felt ? 'you already felt it' : 'the front already pushes' + (worst.idx != null && worst.idx >= 0.15 ? ' (' + pct(worst.idx) + (worst.src === 1 ? ' on the full-tank laps' : worst.src === 2 ? ' on the light-tank laps' : '') + ')' : ''))
         : 'would loosen the rear ' + PH_WHERE[worst.ph] + ', where ' + (worst.felt ? 'you already felt it step out' : 'it already slides');
     return worst;
   }
@@ -712,7 +714,7 @@
     // Which part of the run each change is for (stint.js marks the findings).
     const whenOf = new Map((analysis.findings || []).map((f) => [f.id, f.when || 'both']));
     for (const s of suggestions) {
-      const w = new Set(s.findingIds.map((id) => whenOf.get(id) || 'both'));
+      const w = new Set(s.findingIds.map((id) => { const x = whenOf.get(id); return x === 'start' || x === 'end' ? x : 'both'; }));
       s.when = w.size === 1 ? Array.from(w)[0] : 'both';
     }
     // A change left out for one problem but offered for another, or put in as the driver's own idea, is not "left out".
