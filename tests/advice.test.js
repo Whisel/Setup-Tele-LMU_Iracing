@@ -117,25 +117,41 @@ test('differential lock on power is never taken below 2 friction faces', () => {
   assert.strictEqual(STA.setup.limitReason(p2, '+'), null, 'it can still be raised');
   assert.strictEqual(STA.setup.limitReason(STA.setup.byRole(at4, 'diffPower')[0], '-'), null, 'from 4 it can still come down');
 
-  // exit understeer normally starts with less lock on power; at 2 the app must go elsewhere
-  const adv2 = STA.advisor.advise({ findings: exitUndersteer }, at2);
+  // Less lock on power is the last answer to exit understeer (it depends on the car), so the routes before it
+  // are ruled out here to reach it. At 2 faces it is not offered and the reason is given.
+  const before = { contested: new Map([['arb|rear|+', { reason: 'none' }], ['diffPreload||+', { reason: 'none' }]]) };
+  const adv2 = STA.advisor.advise({ findings: exitUndersteer }, at2, before);
   assert.ok(!adv2.suggestions.some((x) => x.role === 'diffPower' && x.dir === '-'));
-  assert.strictEqual(adv2.suggestions[0].role, 'diffPreload', 'next route: less preload');
   assert.ok(adv2.skipped[0].items.some((i) => /Differential lock on power \(already at 2/.test(i)));
-  const adv4 = STA.advisor.advise({ findings: exitUndersteer }, at4);
-  assert.deepStrictEqual([adv4.suggestions[0].role, adv4.suggestions[0].dir], ['diffPower', '-'], 'at 4 the reduction is offered');
+  const adv4 = STA.advisor.advise({ findings: exitUndersteer }, at4, before);
+  assert.ok(adv4.suggestions.some((x) => x.role === 'diffPower' && x.dir === '-'), 'at 4 the reduction is offered: ' + adv4.suggestions.map((x) => x.blockKey).join(', '));
+});
+
+test('exit understeer: bar first, the differential last, and preload goes up, not down', () => {
+  // iRacing's own car manuals: more preload and more lock add oversteer on the throttle. Less preload would add to the push.
+  const adv = STA.advisor.advise({ findings: exitUndersteer }, setupWith(withFaces(4)));
+  assert.deepStrictEqual(adv.suggestions.map((x) => x.blockKey), ['arb|rear|+', 'diffPreload||+']);
+  assert.ok(!adv.suggestions.some((x) => x.role === 'diffPreload' && x.dir === '-'));
+  assert.deepStrictEqual(STA.advisor.RULES['understeer|exit|slow'].map((o) => o.role + o.dir), ['arb+', 'slowRebound-', 'diffPreload+', 'diffPower-']);
+  // preload: understeer off the throttle (way in, mid-corner), oversteer on it (way out)
+  assert.deepStrictEqual(STA.advisor.shiftOf('diffPreload', null, '+'), [0.4, 0.2, -0.25]);
 });
 
 test('a limit the driver reports applies at that value, not for ever', () => {
   const at80 = setupWith((y) => y), at120 = setupWith((y) => y.replace('DiffPreload: 80 Nm', 'DiffPreload: 120 Nm'));
   const lim = new Map([['drivetrain/differential/diffpreload|-', { paramId: 'drivetrain/differential/diffpreload', dir: '-', num: 80, raw: '80 Nm' }]]);
-  const none = STA.advisor.advise({ findings: exitUndersteer }, at80);
-  assert.strictEqual(none.suggestions[0].role, 'diffPreload', 'without a limit, less preload is the first available fix');
-  const held = STA.advisor.advise({ findings: exitUndersteer }, at80, { limits: lim });
+  // Less preload is an answer to mid-corner understeer (it frees the rear axle off the throttle). The routes
+  // before it are ruled out here so the limit on it is what is tested.
+  const midUndersteer = [{ id: 'usm', kind: 'understeer', phase: 'mid', band: 'low', title: 'Mid-corner understeer', severity: 0.8, confidence: 'medium' }];
+  const contested = new Map(['arb|front|-', 'arb|rear|+', 'spring|front|-', 'camber|front|-'].map((k) => [k, { reason: 'none' }]));
+  const less = (a) => a.suggestions.some((x) => x.role === 'diffPreload' && x.dir === '-');
+  const none = STA.advisor.advise({ findings: midUndersteer }, at80, { contested });
+  assert.ok(less(none), 'without a limit, less preload is offered: ' + none.suggestions.map((x) => x.blockKey).join(', '));
+  const held = STA.advisor.advise({ findings: midUndersteer }, at80, { contested, limits: lim });
   assert.ok(!held.suggestions.some((x) => x.role === 'diffPreload'));
   assert.ok(held.skipped[0].items.some((i) => /cannot go below 80 Nm on this car/.test(i)));
-  const above = STA.advisor.advise({ findings: exitUndersteer }, at120, { limits: lim });
-  assert.strictEqual(above.suggestions[0].role, 'diffPreload', 'at 120 Nm there is room to come down to the limit');
+  const above = STA.advisor.advise({ findings: midUndersteer }, at120, { contested, limits: lim });
+  assert.ok(less(above), 'at 120 Nm there is room to come down to the limit');
   // stored per car, and a role-level block and a value limit can sit side by side
   STA.library.blocked.clear();
   STA.library.limits.add('iracing', 'Test GT3', { paramId: 'x/y', dir: '-', num: 2, raw: '2', label: 'X / Y' });

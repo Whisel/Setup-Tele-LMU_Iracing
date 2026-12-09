@@ -799,6 +799,19 @@ the last value in the file; with no pit reading they are left out rather than gu
   throttle" (three quarters of the sliding with the throttle on) and for stopping (two
   steps of one setting, three steps in all) were set from three real iRacing recordings
   and a simulation; none of this has been checked on a run of your own sessions yet.
+- **The advice is ranked by how much a problem shows, not by the lap time it costs.** On the
+  real recordings, laps with more mid-corner understeer or more sliding on the way in were
+  slower through that corner, but laps with more sliding on the way out were not (BMW, F4):
+  that is a driver on the limit as often as a problem. The app does not yet measure time lost
+  per problem.
+- **Learning from a setup change compares lap times without allowing for fuel.** Splitting one
+  real run with no setup change in two, the second half is 1.18 s a lap faster (44 L against
+  14 L) and would be read as a gain. Compare runs that start on the same fuel.
+- **Rules that depend on the car** (ten of them, mostly dampers and the differential under
+  power) are offered late and say so. A differential set by a coast/drive pair of ramp angles
+  is not advised on: a lower angle locks more, and the app cannot tell the two apart.
+- **Le Mans Ultimate laps.** A standing-start first lap can be missing from the lap list, and
+  lap numbers are one lower than the game shows. Lap times are right.
 - **Fuel and tyre wear are not separated.** In one run they change together. Telling them
   apart needs runs that start on different fuel loads with tyres of the same age (or the
   reverse); the comparison labels the groups by what actually differs but does not yet
@@ -821,6 +834,31 @@ the app without your own data:
 The recorder tests itself: `recorder\Start-iRacing-Recorder.cmd -SelfTest` (52 checks; they
 cover everything except the two Windows calls that open iRacing's memory and send the
 command).
+
+## What has been checked independently
+
+On 9 December 2026 the reading of telemetry and the advice rules were checked by reviewers that
+did not write the code (see the routing record in `CLAUDE.md`).
+
+- **iRacing reading.** A separate reader written from the file layout was compared with the app on
+  three real recordings (Ligier JS P320, BMW M Hybrid V8, FIA F4). Every channel the app uses is
+  identical after the stated unit conversions; lap times agree with the file to 0.003 s; setup
+  entries: none dropped out of 95, 110 and 54. Lateral acceleration against speed × yaw rate
+  correlates at 0.96–0.99, integrated speed matches track length to 0.3%, and wheel order and
+  left/right are confirmed from ride heights in corners.
+- **Le Mans Ultimate reading.** The app was compared with the raw database of one recording
+  (Fuji). Every channel matches, wheel order and tyre edges are right, and the five full laps match
+  the game's own times exactly. The recorder's file format reads back exactly; its reading of the
+  live game's memory cannot be checked without the game.
+- **Advice rules.** All 86 rule options and 20 rows of the "where a setting acts" table were held
+  against published references (iRacing's car manuals, HP Academy, Coach Dave Academy, Virtual
+  Racing School, Michelin's simulation articles and others): 75 supported, 10 that depend on the
+  car, 1 wrong. The wrong one (less differential preload for understeer on exit) is corrected.
+
+Found and fixed by those checks: a reset to the pits was read as two crossings of the line (a
+fake part lap); garage readings such as spring deflection were treated as the spring setting;
+brake-bias migration, the fuel warning level and a damper slope were mistaken for the settings
+they resemble.
 
 ## Working on this with Claude
 

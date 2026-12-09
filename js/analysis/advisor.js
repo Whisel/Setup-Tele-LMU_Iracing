@@ -100,11 +100,15 @@
       o('rideHeight', 'rear', '+', 'More rake moves aero balance forward.', 'Less rear stability.'),
       o('arb', 'front', '-', 'More front grip in roll.', 'Slower response.'),
     ],
+    // The differential comes last here. iRacing's own car manuals (Aston Martin GT3, Dallara IR18) say more
+    // preload and more lock add oversteer on the throttle, so the app's old first answers (less lock, less
+    // preload) pushed the wrong way; other guides say the opposite for lock under power, so that one is
+    // offered last and marked as depending on the car.
     'understeer|exit|slow': [
-      o('diffPower', null, '-', 'Less lock under power stops the rear axle pushing the car straight on.', 'More inside-wheel spin.'),
-      o('diffPreload', null, '-', 'Frees the rear axle on throttle pick-up.', 'Less drive off slow corners.'),
       o('arb', 'rear', '+', 'Moves roll stiffness rearward so the front keeps its grip on throttle.', 'Less traction.'),
-      o('slowRebound', 'front', '-', 'Lets the front extend so its tyres stay in contact as weight moves rearward.', 'Less platform control.'),
+      o('slowRebound', 'front', '-', 'Lets the front extend so its tyres stay in contact as weight moves rearward.', 'Less platform control. Depends on the car: some guides say the opposite.'),
+      o('diffPreload', null, '+', 'More preload helps the rear axle turn the car as the power goes on.', 'More understeer off the throttle on the way in; can snap if the throttle is abrupt.'),
+      o('diffPower', null, '-', 'On some cars less lock under power stops the rear axle pushing the car straight on.', 'Depends on the car: on others it adds understeer on the throttle. More inside-wheel spin.'),
     ],
     'understeer|exit|fast': [
       o('rearWing', 'rear', '-', 'Moves aero balance forward.', 'Less rear stability.'),
@@ -230,6 +234,7 @@
        dampers         only while the car rolls or pitches: front bump and rear rebound on the way in,
                        rear bump and front rebound on the way out
        brake bias, engine braking, coast side of the differential: the way in
+       differential preload: understeer off the throttle, oversteer on it (iRacing car manuals)
      Left out: traction control (it only cuts power once the rear slips, so it moves no balance);
      tyre pressure (the direction depends on which side of its best the tyre is on); the power side
      of the differential (more lock pushes on first throttle, then snaps when both tyres let go). */
@@ -242,7 +247,7 @@
     'toe|front': [0.4, 0.1, 0], 'toe|rear': [0.4, 0.2, 0.5],
     'slowBump|front': [0.4, 0, 0], 'slowBump|rear': [-0.3, 0, -0.5],
     'slowRebound|front': [0, 0, 0.3], 'slowRebound|rear': [-0.4, 0, 0],
-    'brakeBias|': [0.7, 0, 0], 'diffCoast|': [0.7, 0.2, 0], 'diffPreload|': [0.4, 0.4, 0.2],
+    'brakeBias|': [0.7, 0, 0], 'diffCoast|': [0.7, 0.2, 0], 'diffPreload|': [0.4, 0.2, -0.25],
     'engineBraking|': [-0.5, 0, 0],
   };
   const PH = ['entry', 'mid', 'exit'], BD = ['low', 'medium', 'high'];

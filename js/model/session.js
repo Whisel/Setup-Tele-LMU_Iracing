@@ -99,12 +99,22 @@
     const distU = new Float64Array(n), breaks = [], marks = [];
     let offset = 0;
     const lastLap = v('LapLastLapTime');
+    /* A reset to the pits shows as the lap number dropping (9 → 0) and coming back to the same number
+       a moment later, with the lap distance jumping. Neither step is a start/finish crossing. */
+    let resetFrom = null;
     for (let i = 0; i < n; i++) {
       if (i > 0 && ld) {
         const dt = t[i] - t[i - 1] > 0 ? t[i] - t[i - 1] : 1 / hz;
         const expect = spd[i] * dt, step = ld[i] - ld[i - 1];
-        const lapUp = lapNo && lapNo[i] > lapNo[i - 1];
-        if (lapUp || step < -200) {
+        const lapDown = lapNo && lapNo[i] < lapNo[i - 1], back = lapNo && resetFrom != null && lapNo[i] > lapNo[i - 1] && lapNo[i] === resetFrom;
+        if (lapDown) resetFrom = lapNo[i - 1];
+        const lapUp = lapNo && lapNo[i] > lapNo[i - 1] && !back;
+        if (lapDown || back) {
+          offset += ld[i - 1] + expect - ld[i];
+          if (!breaks.length || breaks[breaks.length - 1] < i - hz) breaks.push(i);
+          if (back) resetFrom = null;
+        } else if (lapUp || step < -200) {
+          resetFrom = null;
           // Start/finish crossing: keep distance continuous across the reset.
           offset += ld[i - 1] + expect - ld[i];
           const frac = expect > 1e-6 ? U.clamp(1 - ld[i] / expect, 0, 1) : 1;

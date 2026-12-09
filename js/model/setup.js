@@ -37,8 +37,16 @@
   const ROLE_RULES = [
     ['derived', /lasthotpressure|lasttemps|treadremaining|cornerweight|aerocalculator|atspeed|aerobalance|downforcetodrag|crossweight|weightdist|totalbrakebias|updatecount/],
     ['tyreCompound', /compound/],
+    // Readings the garage shows next to a setting (how far a spring is compressed) and settings that share a
+    // word with an advised one but are not it. They get a role of their own so the advice never points at them.
+    ['reading', /springdefl|bardefl|deflection|\bdefl\b/],
+    ['fuelWarning', /fuellowwarning|lowfuelwarning/],
+    ['damperShape', /dampslope|compslope|rbdslope/],
+    ['perch', /springperch|perchoffset|torsionbarturns/],
+    // A coast/drive pair of ramp angles ("50/75"): two settings in one, and a lower angle locks more.
+    ['diffRamps', /coastdriveramp|driverampangles|rampangles/],
+    ['brakeMigration', /brakemigration|brakebiasmigration|brakebiastarget|dynamicramping/],
     ['brakeBias', /brakepressurebias|brakebias|basebrakebias|brakebalance|brake balance|rearbrakesetting|frontbrakebias/],
-    ['brakeMigration', /brakemigration|dynamicramping/],
     ['brakePressure', /brakepressure|pedalforce|maxbrakeforce/],
     ['brakeDuct', /brakeduct/],
     ['pressure', /startingpressure|coldpressure|pressuresetting|tirepressure|tyrepressure/],
@@ -48,7 +56,7 @@
     ['thirdSpring', /3rdspring|thirdspring|heavespring|heaverate|3rd spring/],
     ['tender', /tender/],
     ['packers', /packer|bumpstop|bumprubber|springrubber|bump stop/],
-    ['spring', /springrate|springsetting|torsionbar|rollrate|springperch|\bspring\b/],
+    ['spring', /springrate|springsetting|torsionbar|rollrate|\bspring\b/],
     ['rideHeight', /rideheight|ride height/],
     ['arb', /\barb|antiroll|antisway|swaybar|anti roll|farb|rarb/],
     // Wings, flaps and their add-ons: which end of the car and which part is worked out in aeroRole().
