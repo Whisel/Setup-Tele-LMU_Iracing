@@ -457,17 +457,52 @@
     }
   }
 
+  /* The weather of a session or a stored summary, with a fallback for when there is none (or no weather module yet):
+     category 'unknown', label "Not recorded", no temperatures. The only place that decides this. */
+  const WEATHER_FALLBACK = [{ key: 'dry', label: 'Dry' }, { key: 'wet', label: 'Wet' }, { key: 'drying', label: 'Wet to dry' }, { key: 'wetting', label: 'Dry to wet' }, { key: 'mixed', label: 'Mixed' }, { key: 'unknown', label: 'Not recorded' }];
+  const weatherCategories = () => (STA.weather && Array.isArray(STA.weather.CATEGORIES) && STA.weather.CATEGORIES.length ? STA.weather.CATEGORIES : WEATHER_FALLBACK);
+  function weatherOf(w) {
+    const known = !!w && typeof w === 'object' && typeof w.category === 'string';
+    const category = known ? w.category : 'unknown';
+    const cat = weatherCategories().find((c) => c.key === category) || WEATHER_FALLBACK.find((c) => c.key === category);
+    const label = known ? (w.label || (cat && cat.label) || category) : 'Not recorded';
+    let text = label;
+    if (known && STA.weather && typeof STA.weather.text === 'function') { try { text = STA.weather.text(w) || label; } catch (e) { text = label; } }
+    return { known, category: known ? category : 'unknown', label, text, source: known && w.source ? String(w.source) : '' };
+  }
+  const weatherComparable = (a, b) => {
+    if (STA.weather && typeof STA.weather.comparable === 'function') { try { return !!STA.weather.comparable(a, b); } catch (e) { /* fall through */ } }
+    const x = weatherOf(a).category, y = weatherOf(b).category;
+    return x === 'unknown' || y === 'unknown' || x === y;
+  };
+
+  const sessionGroups = () => {
+    const by = new Map();
+    for (const s of state.sessions) { const c = weatherOf(s.meta && s.meta.weather).category; if (!by.has(c)) by.set(c, []); by.get(c).push(s); }
+    const out = [];
+    for (const c of weatherCategories()) if (by.has(c.key)) { out.push({ key: c.key, label: c.label, sessions: by.get(c.key) }); by.delete(c.key); }
+    for (const [k, list] of by) out.push({ key: k, label: weatherOf({ category: k }).label, sessions: list });
+    return out;
+  };
+
   function renderSessions() {
     const box = $('session-list'); box.innerHTML = '';
+    const rail = box.closest('.rail'); if (rail) rail.classList.toggle('has-sessions', state.sessions.length > 0);
     if (!state.sessions.length) { box.appendChild(h('p', { class: 'empty', text: 'No telemetry loaded yet. Add a file above to see laps, the track map and setup advice.' })); return; }
-    let day = null;
-    for (const s of state.sessions) {
-      const on = s.id === state.activeId, d = dayText(s.meta.recordedAt);
-      if (d !== day) { day = d; box.appendChild(h('div', { class: 'session-day', text: d })); }
-      box.appendChild(h('div', { class: 'session' + (on ? ' on' : ''), title: 'Recorded ' + d + ', ' + timeText(s.meta.recordedAt), role: 'button', tabindex: '0', 'aria-pressed': on ? 'true' : 'false',
-        onclick: () => { activate(s.id); renderAll(); }, onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); activate(s.id); renderAll(); } } }, [
-        h('div', { class: 'session-top' }, [h('span', { class: 'session-time num', text: timeText(s.meta.recordedAt) }), h('span', { class: 'session-track', text: s.trackName })]),
+    const many = state.sessions.length > 1, open = many && !!state.ui.stackOpen;
+    // The button says "Sessions · n", so the plain heading above the list would say it twice.
+    const head = box.previousElementSibling; if (head && head.tagName === 'H2') head.hidden = many;
+    let toggle = null;
+    const setOpen = (v, focus) => { state.ui.stackOpen = v; renderSessions(); if (focus) { const b = $('session-list').querySelector('.stack-toggle'); if (b) b.focus(); } };
+    const pickSession = (s) => { activate(s.id); state.ui.stackOpen = false; renderAll(); const b = $('session-list').querySelector('.stack-toggle'); if (b) b.focus(); };
+    const card = (s, cls, dated) => {
+      const on = s.id === state.activeId, d = dayText(s.meta.recordedAt), w = weatherOf(s.meta.weather), at = s.meta.recordedAt;
+      const when = dated && at ? new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' + timeText(at) : timeText(at);
+      return h('div', { class: cls + (on ? ' on' : ''), title: 'Recorded ' + d + ', ' + timeText(at), role: 'button', tabindex: '0', 'aria-pressed': on ? 'true' : 'false',
+        onclick: () => pickSession(s), onkeydown: (ev) => { if (ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pickSession(s); } } }, [
+        h('div', { class: 'session-top' + (dated ? ' dated' : '') }, [h('span', { class: 'session-time num', text: when }), h('span', { class: 'session-track', text: s.trackName })]),
         h('div', { class: 'session-car', text: s.meta.car }),
+        h('div', { class: 'session-weather wx-' + w.category, text: w.text, title: w.source || null }),
         h('div', { class: 'session-file', text: s.meta.fileName, title: s.meta.fileName }),
         h('div', { class: 'session-meta' }, [
           h('span', { class: 'tag', text: simName(s.meta.sim) }),
@@ -480,8 +515,20 @@
           if (state.activeId === s.id) { state.activeId = state.sessions.length ? state.sessions[0].id : null; if (state.activeId) activate(state.activeId, !state.A); }
           renderAll();
         } }),
-      ]));
-    }
+      ]);
+    };
+    if (!many) { box.appendChild(card(state.sessions[0], 'session', false)); return; }
+    const act = state.sessions.find((s) => s.id === state.activeId) || state.sessions[0];
+    toggle = h('button', { class: 'stack-toggle', type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'session-stack', onclick: () => setOpen(!open, true) }, [
+      h('span', { class: 'stack-bars', 'aria-hidden': 'true' }), h('span', { class: 'stack-label', text: 'Sessions · ' + state.sessions.length }), h('span', { class: 'stack-chev', 'aria-hidden': 'true' })]);
+    const groups = sessionGroups();
+    const list = h('div', { class: 'session-stack-list', id: 'session-stack', hidden: open ? null : true }, groups.map((g) => h('div', { class: 'session-group', role: 'group', 'aria-label': g.label }, [
+      h('h3', { class: 'session-group-head', text: g.label + ' (' + g.sessions.length + ')' }),
+    ].concat(g.sessions.map((s) => card(s, 'session', true))))));
+    const wrap = h('div', { class: 'stack' + (open ? ' open' : ''), onkeydown: (ev) => { if (ev.key === 'Escape' && state.ui.stackOpen) { ev.preventDefault(); setOpen(false, true); } } }, [toggle]);
+    if (!open) wrap.appendChild(card(act, 'session-active', false));
+    wrap.appendChild(list);
+    box.appendChild(wrap);
   }
 
   /* The lap list: every lap in the file with a tick box. "Show" picks the fastest few in one go;
@@ -633,5 +680,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, speed, speedUnit, simName, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -401,7 +401,11 @@
     return { changes, others, lap, bonus, pace: pd };
   }
 
-  /* Consecutive sessions with the same car at the same track that used different setups. */
+  /* Lap times are compared only between runs in comparable weather (js/model/weather.js); a summary saved before
+     weather was recorded has none and is comparable with everything. */
+  const sameWeather = (a, b) => (STA.weather ? STA.weather.comparable(a, b) : true);
+
+  /* Consecutive sessions with the same car at the same track that used different setups, in comparable weather. */
   function pairs(summaries, setups, q) {
     const byId = new Map(setups.map((s) => [s.id, s])), tracks = new Map();
     for (const s of summaries) {
@@ -414,6 +418,7 @@
       list.sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
       for (let i = 1; i < list.length; i++) {
         if (list[i].setupId === list[i - 1].setupId) continue;
+        if (!sameWeather(list[i - 1].weather, list[i].weather)) continue; // a wet run and a dry run are not compared for lap time
         out.push({ before: list[i - 1], after: list[i], setupBefore: byId.get(list[i - 1].setupId), setupAfter: byId.get(list[i].setupId) });
       }
     }
@@ -448,9 +453,11 @@
     const out = new Map();
     if (!session || !session.setup) return out;
     const byId = new Map(setups.map((s) => [s.id, s]));
-    const q = { sim: session.meta.sim, car: session.meta.car, track: session.trackName };
+    const q = { sim: session.meta.sim, car: session.meta.car, track: session.trackName }, wx = session.meta.weather;
     // Runs with a timed lap only: one stored from an out-lap has no pace and no findings to compare with.
-    const mine = summaries.filter((s) => s.sim === q.sim && STA.library.sameCar(s.car, q.car) && STA.library.sameTrack(s.track, q.track) && s.setupId && byId.has(s.setupId) && (s.bestLap || s.id === session.id))
+    // Only runs in weather comparable with this one: lap times are not compared across weather.
+    const mine = summaries.filter((s) => s.sim === q.sim && STA.library.sameCar(s.car, q.car) && STA.library.sameTrack(s.track, q.track) && s.setupId && byId.has(s.setupId) && (s.bestLap || s.id === session.id)
+      && (s.id === session.id || sameWeather(s.weather, wx)))
       .sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
     const at = mine.findIndex((s) => s.id === session.id);
     for (let i = 1; i <= at; i++) {
@@ -504,7 +511,8 @@
        each put on the fuel of the run being judged: the best typical lap (a gain has to beat it) and the middle one
        (a loss has to be worse than it). Both tests are there for the same reason: the run before is one sample. */
     const level = (run) => {
-      const before = summaries.filter((s) => s.sim === q.sim && STA.library.sameCar(s.car, q.car) && STA.library.sameTrack(s.track, run.track) && (s.recordedAt || 0) < (run.recordedAt || 0) && s.medianLap && s.lapSpread != null)
+      const before = summaries.filter((s) => s.sim === q.sim && STA.library.sameCar(s.car, q.car) && STA.library.sameTrack(s.track, run.track) && (s.recordedAt || 0) < (run.recordedAt || 0) && s.medianLap && s.lapSpread != null
+        && sameWeather(s.weather, run.weather))
         .map((s) => s.medianLap * (1 + (U.isNum(s.fuelAvg) && U.isNum(run.fuelAvg) ? FUEL_PER_LITRE * (run.fuelAvg - s.fuelAvg) : 0)));
       return before.length >= 2 ? { best: Math.min(...before), typical: U.median(before) } : null;
     };
@@ -611,6 +619,8 @@
     if (at < 0) return null;
     if (at === 0) return { first: true, sessions: mine.length };
     const after = mine[at], before = mine[at - 1], byId = new Map(setups.map((s) => [s.id, s]));
+    // The run before was in different weather: nothing about the change can be read from the laps or the findings.
+    if (!sameWeather(before.weather, after.weather)) return { otherWeather: true, before, after, sessions: mine.length };
     if (before.setupId === after.setupId) return { sameSetup: true, before, after, sessions: mine.length };
     const a = byId.get(before.setupId), b = byId.get(after.setupId);
     if (!a || !b) return null;

@@ -458,6 +458,12 @@
 
   /* ---------- Library: watched folders, sorted by sim, car and track ---------- */
 
+  // The weather label of a stored run, when its summary has one.
+  function libWeather(e, summaries) {
+    const sm = e.sessionId ? (summaries || []).find((x) => x.id === e.sessionId) : null, w = A().weatherOf(sm && sm.weather);
+    return w.known && w.category !== 'unknown' ? w.label : '';
+  }
+
   function renderLibrary() {
     const st = A().state, L = st.lib, F = STA.folders;
     const tree = F.tree(L.entries, st.summaries), combos = [];
@@ -513,6 +519,7 @@
           open ? h('div', { class: 'combo-runs' }, t.runs.map((e) => h('div', { class: 'run-row' }, [
             h('span', { class: 'num', text: A().whenText(e.recordedAt) }),
             h('span', { class: 'run-file', text: (e.setupName ? e.setupName + ' · ' : '') + e.name, title: e.path }),
+            h('span', { class: 'combo-meta run-weather', text: libWeather(e, st.summaries) }),
             h('span', { class: 'combo-meta', text: openKeys.has(e.id) ? 'open now' : e.sessionId ? '' : 'new' }),
             h('span', { class: 'combo-best num', text: e.bestLap ? U.fmtLap(e.bestLap) : '–' }),
             h('button', { class: 'link', type: 'button', text: 'Open this run', onclick: () => A().openCombo(t.key, e.id) }),
@@ -570,6 +577,15 @@
     const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
   }
 
+  /* " · dry, track 36 °C" for the state line; nothing when the weather is not recorded. */
+  function weatherStrip(s) {
+    const w = A().weatherOf(s.meta && s.meta.weather);
+    if (!w.known || w.category === 'unknown') return null;
+    const t = s.meta.weather.track, trk = t && typeof t === 'object' ? [t.start, t.end].filter((x) => typeof x === 'number' && isFinite(x)) : [];
+    const temp = trk.length ? ', track ' + Math.round(trk.reduce((a, b) => a + b, 0) / trk.length) + ' °C' : '';
+    return h('span', { class: 'where-weather', title: w.source || null, text: ' · ' + w.label.toLowerCase() + temp });
+  }
+
   function renderAdvice() {
     const s = A().active();
     if (!s) return view().appendChild(empty('Setup advice', 'Load a telemetry file to get setup changes for the setup that was on the car.'));
@@ -589,9 +605,14 @@
       ...[['race', 'A race run'], ['qualifying', 'Qualifying']].map(([g, t]) => h('button', { type: 'button', class: 'seg' + (goal === g ? ' on' : ''), role: 'radio', 'aria-checked': goal === g ? 'true' : 'false',
         disabled: g === 'race' && !st.enough ? true : null, title: g === 'race' && !st.enough ? st.why : null, text: t, onclick: () => { if (goal !== g) { A().setGoal(s, g); ui().adviceChecked = null; render(); } } }))]);
     const where = h('p', { class: 'where' }, [run.n ? h('b', { text: 'Run ' + run.n }) : null, (run.n ? ' at ' : '') + s.trackName + ' · best ', h('b', { class: 'num', text: U.fmtLap(s.bestLap.time) }),
-      run.typical ? ' · typical ' : '', run.typical ? h('span', { class: 'num', text: U.fmtLap(run.typical) }) : null, ' · from ' + an.lapNums.length + (an.lapNums.length === 1 ? ' lap' : ' laps')]);
+      run.typical ? ' · typical ' : '', run.typical ? h('span', { class: 'num', text: U.fmtLap(run.typical) }) : null, ' · from ' + an.lapNums.length + (an.lapNums.length === 1 ? ' lap' : ' laps'),
+      weatherStrip(s)]);
     let lastChange = null;
-    if (rv && !rv.first && !rv.sameSetup && rv.lap && rv.lap.rel != null) {
+    const wxNow = s.meta && s.meta.weather, wxBefore = rv && !rv.first && rv.before ? rv.before.weather : null;
+    if (rv && !rv.first && rv.before && !A().weatherComparable(wxBefore, wxNow)) {
+      // Lap times from a different kind of weather say nothing about the change, so the verdict is not given.
+      lastChange = h('div', { class: 'last-change' }, [h('p', { class: 'result same', text: 'The run before was ' + A().weatherOf(wxBefore).label.toLowerCase() + '; lap times are not compared across weather.' })]);
+    } else if (rv && !rv.first && !rv.sameSetup && rv.lap && rv.lap.rel != null) {
       const lap = rv.lap, d = lap.after - lap.before, word = lap.word;
       const text = word === 'faster' ? (d < 0 ? 'Quicker than the run before: typical lap ' + Math.abs(d).toFixed(2) + ' s down.' : 'Quicker than the run before once the fuel is allowed for (typical lap ' + U.fmtLap(lap.after) + ' against ' + U.fmtLap(lap.before) + ').')
         : word === 'slower' ? (d > 0 ? 'Slower than the run before by ' + d.toFixed(2) + ' s a lap.' : 'Slower than the run before once the fuel is allowed for (typical lap ' + U.fmtLap(lap.after) + ' against ' + U.fmtLap(lap.before) + ').')
@@ -906,6 +927,8 @@
     const st = A().state;
     if (!rv || rv.first) return null;
     const laps = (b, a) => 'Typical lap ' + U.fmtLap(b.medianLap || b.bestLap) + ' → ' + U.fmtLap(a.medianLap || a.bestLap);
+    if (rv.otherWeather) { const wx = (w) => A().weatherOf(w).label.toLowerCase();
+      return { summary: 'Did the last change work? The run before was in different weather', children: [h('p', { class: 'hint', text: 'The run before (' + A().whenText(rv.before.recordedAt) + ') was ' + wx(rv.before.weather) + '; this one is ' + wx(rv.after.weather) + '. Lap times and findings are not compared across weather. Drive the two setups in the same conditions to compare them.' })] }; }
     if (rv.sameSetup) return { summary: 'Did the last change work? Same setup as the run before', children: [h('p', { class: 'hint', text: 'Same setup as the run before (' + A().whenText(rv.before.recordedAt) + '). ' + laps(rv.before, rv.after) + '.' })] };
     const verdict = { helped: 'Helped', none: 'No clear difference', hurt: 'Worse' };
     const again = () => { A().state.analysis.delete(s.id); ui().adviceChecked = null; render(); };

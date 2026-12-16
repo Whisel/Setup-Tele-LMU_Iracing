@@ -26,11 +26,11 @@
   const CONTINUOUS = ['Ground Speed', 'GPS Speed', 'Throttle Pos', 'Throttle Pos Unfiltered', 'Brake Pos', 'Clutch Pos', 'Steering Pos', 'Engine RPM',
     'G Force Lat', 'G Force Long', 'G Force Vert', 'GPS Latitude', 'GPS Longitude', 'Lap Dist', 'Path Lateral', 'Track Edge',
     'Fuel Level', 'Virtual Energy', 'SoC', 'FrontRideHeight', 'RearRideHeight', 'Front3rdDeflection', 'Rear3rdDeflection',
-    'TC', 'Track Temperature', 'Ambient Temperature'];
+    'TC', 'Track Temperature', 'Ambient Temperature', 'Wind Speed'];
   const WHEEL = ['Wheel Speed', 'TyresPressure', 'TyresTempLeft', 'TyresTempCentre', 'TyresTempRight', 'TyresCarcassTemp',
     'Tyres Wear', 'Brakes Temp', 'RideHeights', 'Susp Pos'];
   const EVENTS = ['Lap', 'Lap Time', 'Last Sector1', 'Last Sector2', 'Gear', 'In Pits', 'ABS', 'Engine Max RPM',
-    'Brake Bias Rear', 'TCLevel', 'ABSLevel', 'Speed Limiter'];
+    'Brake Bias Rear', 'TCLevel', 'ABSLevel', 'Speed Limiter', 'Minimum Path Wetness'];
 
   async function read(db, opts) {
     opts = opts || {};

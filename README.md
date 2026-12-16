@@ -175,13 +175,46 @@ Good to know:
 If the tab you were on is no longer there, the app moves to Lap comparison, or to the
 Library when no session is open.
 
-## Sessions in recorded order
+## Sessions: a stack, grouped by weather
 
-Loaded sessions are listed in the order they were driven, earliest first, whatever order
-the files were added in. They are grouped under the day, and each card leads with the
-time the recording started (in your computer's time zone), followed by the track, car,
-file, setup name and best lap. The same time appears on each overlaid lap and in "Did the
-last change work?", so it is clear which run is which.
+With two or more sessions loaded, the sidebar shows one button, "Sessions · 5", with the
+active session's card on top of a stack. Press the button and every session is listed,
+grouped under its weather ("Dry (4)", "Wet (1)"), in the order they were driven inside each
+group. Choosing a session makes it active and closes the list; Escape closes it too. Each
+card leads with the date and the time the recording started (in your computer's time zone),
+then the track, car, weather, file, setup name and best lap.
+
+## Weather
+
+Every session carries a weather record, read from the recording:
+
+| | iRacing (`.ibt`) | Le Mans Ultimate (`.duckdb`) | The app's LMU recorder (`.lmulaps`) |
+| :- | :- | :- | :- |
+| Air temperature | yes, through the run | yes, through the run | one figure for the run |
+| Track surface temperature | yes, through the run | yes, through the run | one figure for the run |
+| How wet the track is | yes (`TrackWetness`) | yes (`Minimum Path Wetness`) | not recorded |
+| Rain | yes (`Precipitation`, "declared wet") | no | not recorded |
+| Sky, wind, humidity | yes | sky and wind | no |
+
+Readings are taken from the start of the first timed lap to the end of the last. The label
+comes from how wet the track was at the start, at the end and in between:
+
+| Start | End | Label |
+| :- | :- | :- |
+| dry | dry, never wet in between | Dry |
+| wet | wet | Wet |
+| wet | dry | Wet to dry |
+| dry | wet | Dry to wet |
+| dry | dry, wet at some point | Mixed |
+| no wetness reading | | Not recorded (LMU), or Dry when iRacing shows no rain and the track was not declared wet |
+
+"Wet" starts at iRacing's "very lightly wet"; "mostly dry" counts as dry. The label is never
+guessed from cloud cover or temperature. A card shows it with the temperatures:
+`Dry · air 21 °C · track 36 °C`, and the Setup advice tab repeats it beside the run.
+
+**A wet run and a dry run are not compared for lap time.** The lap record, "you are quicker
+than before you moved it" and "Did the last change work?" only use runs in the same kind of
+weather; when the run before was in different weather the tab says so and gives no verdict.
 
 ## Overlaying laps
 
@@ -368,7 +401,7 @@ drive at once.
 
 - The finding says so: "It starts on the throttle: 100% of it is with the throttle on. A
   slide typically begins at 75% throttle with 21% of the corner's steering still on."
-- **Start with the driving** is shown above the changes, with what to do from the seat.
+- **Or change the driving** is shown under the changes, with what to do from the seat.
 - The changes offered for it are the ones that act only under power: traction control,
   rear slow bump damping, rear toe-in, the power side of the differential, rear camber
   and pressure. The rear bar and springs come last in that list.
@@ -560,7 +593,7 @@ The goal is a faster lap, so that is what every change is measured against.
   earlier run, or you say otherwise, taking wing off is read as "top speed and time on
   the straights" and judged on the trade: what the straights gained against what the
   fast corners and braking lost.
-- **The wing level gets its own entry in "Changes to make".** Every wing level run at this
+- **The wing level gets its own entry under "Do next".** Every wing level run at this
   track is kept with its lap time against the others. On a slower level it offers the step
   back toward the fastest one ("Wing 3 was 0.47 s a lap faster than 1 here"). On the
   fastest level it offers one more step the same way only while the other side is
@@ -655,13 +688,36 @@ why you changed something if the rules explain it or you noted it as your idea.
 
 ## How the advice is laid out
 
-The Setup advice tab leads with the changes. Each one is two lines: what to change and
-by how much, then the current value, the problem it fixes and what it costs. Anything
-else is a click away: "How it works" under a change, "Not offered" for routes the car
-cannot take, "Balance by corner phase and speed" under the findings, and the car's
-limits at the bottom. "Did the last change work?" only appears when there is an earlier
-session with the same car and track to compare with. The Driving technique tab follows
-the same pattern: a headline number, one thing to try, and the corners it applies to.
+Both advice tabs follow ten rules for writing that a person can act on, taken from the
+[i-have-adhd](https://github.com/ayghri/i-have-adhd) skill: lead with the next action, number
+the steps, end on one next action, keep tangents a click away, say where things stand, give
+times in figures, make a gain visible, state a problem as its cause and its fix, cap what is
+shown first, and no preamble.
+
+**Setup advice**, top to bottom:
+
+1. One strip: race or qualifying, which run this is at the track, best and typical lap, the
+   weather, and what the last change did in one sentence ("Quicker than the run before:
+   typical lap 0.31 s down", or "Same pace as the run before", with what you changed).
+2. **Do next**: at most three numbered changes. Each leads with the action, written as the
+   setting and its new value where that can be worked out (`Brake bias: 57.0% → 57.5%`),
+   then one line for what it fixes and at most one caveat. "More" under a change holds how it
+   works, what it costs, every other note, and "Contest this change". Further changes sit
+   under "More changes (n)".
+3. One closing line: save the ticked changes, drive 3 to 5 laps (with the minutes that takes
+   at your pace), load the run.
+4. **Or change the driving**: at most two things to do from the seat.
+5. Everything else in closed sections that say what is inside and how many: "Not offered, and
+   why" (left out on purpose, no setup route left, contested, marked not possible), "What the
+   telemetry shows", "Did the last change work? Full detail", what the app has learned, fuel
+   and tyre wear, the car's limits, and how the result was worked out. "What you felt, and
+   what you want to try" opens from one line: "Felt something different, or want to try a
+   change of your own?"
+
+**Driving technique** has the same shape: the laps compared and your best sections, "On the
+next lap" with at most three things to try, each leading with the action and what it is worth
+in seconds, one closing line, then "Driving around the car", "Tyre temperatures" and "How these
+are measured" closed. Nothing shown before the change was removed; it is one click away.
 
 Each finding carries a confidence level:
 
@@ -850,6 +906,17 @@ you make is learned from like any other when its direction can be read: a word (
 guessed at.
 
 ## Known limits
+
+- **The wet weather labels have not met a wet recording.** All 73 of the owner's iRacing
+  files and the LMU reference file are dry, so Wet, Wet to dry, Dry to wet and Mixed are
+  tested on made-up channel data only. iRacing's wetness values above "dry" are taken from
+  its SDK, and whether LMU writes path wetness as 0–1 or 0–100 is not known from data (both
+  are accepted).
+- **The LMU recorder does not record rain or wetness**, so its runs are "Not recorded" with
+  one air and one track temperature. LMU's shared memory has both next to the temperatures
+  the recorder already reads; adding them is a change to `recorder/lmu-recorder.ps1` and to
+  the `.lmulaps` format that has to be made and tested where PowerShell is available.
+- **Temperatures are shown in °C only.**
 
 - **The lap-time rules lean on short runs.** On the owner's own recordings a run is four to
   six timed laps and three to eight settings change between runs, so a single run cannot say
@@ -1116,6 +1183,10 @@ tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
     tests/                unit tests and the simulation that feeds them
 
 ## Third-party code
+
+The way advice is laid out follows the response rules of
+[i-have-adhd](https://github.com/ayghri/i-have-adhd) by Ayoub Ghriss (MIT). No code or text from
+it is included.
 
 `vendor/duckdb/duckdb-browser.iife.js` bundles [duckdb-wasm](https://github.com/duckdb/duckdb-wasm)
 (MIT) and [Apache Arrow JS](https://github.com/apache/arrow) (Apache-2.0). The pairing of

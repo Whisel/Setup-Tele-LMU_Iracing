@@ -18,7 +18,9 @@
   const IBT_WANT = ['SessionTime', 'Lap', 'LapDist', 'LapDistPct', 'LapLastLapTime', 'LapCurrentLapTime', 'Speed', 'Throttle',
     'Brake', 'ThrottleRaw', 'Clutch', 'SteeringWheelAngle', 'Gear', 'RPM', 'LatAccel', 'LongAccel', 'VertAccel', 'YawRate', 'YawNorth', 'VelocityX', 'VelocityY',
     'Lat', 'Lon', 'Alt', 'OnPitRoad', 'IsOnTrack', 'FuelLevel', 'BrakeABSactive', 'CFSRrideHeight', 'TrackTempCrew', 'AirTemp',
-    'dcBrakeBias', 'dcTractionControl', 'dcABS'];
+    'dcBrakeBias', 'dcTractionControl', 'dcABS',
+    // weather (js/model/weather.js); TrackTemp is the deprecated name of TrackTempCrew, read only when that is missing
+    'TrackTemp', 'TrackWetness', 'Precipitation', 'WeatherDeclaredWet', 'Skies', 'RelativeHumidity', 'WindVel'];
   for (const w of ['LF', 'RF', 'LR', 'RR']) {
     for (const s of ['speed', 'pressure', 'tempL', 'tempM', 'tempR', 'tempCL', 'tempCM', 'tempCR', 'rideHeight', 'shockDefl', 'wearL', 'wearM', 'wearR']) IBT_WANT.push(w + s);
   }
@@ -156,7 +158,10 @@
     const setup = info.CarSetup ? STA.setup.fromIracing(info.CarSetup, {
       car: meta.car, carClass: meta.carClass, track: trackName(meta), name: cleanSetupName(meta.setupName) || runName(meta.recordedAt),
     }) : null;
-    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, wearReadings, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
+    // Weather readings, turned into meta.weather once the timed laps are known (finalize), then dropped.
+    const wx = { sim: 'iracing', wk, ch: { air: v('AirTemp'), track: v('TrackTempCrew') || v('TrackTemp'), wetness: v('TrackWetness'), rain: v('Precipitation'),
+      declared: v('WeatherDeclaredWet'), skies: v('Skies'), wind: v('WindVel'), humidity: v('RelativeHumidity') } };
+    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, wearReadings, wx, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
   }
 
   /* Name for a setup that only exists inside a telemetry file. */
@@ -246,7 +251,7 @@
       car: mt.CarName || 'Unknown car', carClass: mt.CarClass || '', driver: mt.DriverName || '', sessionType: mt.SessionType || '',
       recordedAt: Date.parse(String(mt.RecordingTime || '').replace(/_/g, ':')) || (file && file.lastModified) || Date.now(),
       trackLenHint: null, maxRpm: maxRpmEv && maxRpmEv.v.length ? maxRpmEv.v[maxRpmEv.v.length - 1] : null, steerUnit: '% lock',
-      setupName: '', weather: mt.WeatherConditions || '', live: !!mt.Live,
+      setupName: '', weather: null, live: !!mt.Live, // weather: set in finalize (the game's WeatherConditions text is weather.skies)
     };
     let setup = null;
     if (mt.CarSetup) {
@@ -257,7 +262,12 @@
     const warnings = (lmu.warnings || []).slice();
     if (mt.CarSetup && !setup) warnings.push('The setup stored in this recording could not be read, so the Setup advice tab is hidden for it.');
     if (!mt.CarSetup && !mt.Live) warnings.push('This recording holds no setup, so the Setup advice tab is hidden for it.');
-    return finalize({ meta, hz, n, ch, marks, breaks, setup, warnings, lmuSmoothGps: !mt.Live });
+    // Weather readings, turned into meta.weather once the timed laps are known (finalize), then dropped.
+    // Wetness is logged on change: carried forward between events, no reading before the first.
+    const wetEv = lmu.events['Minimum Path Wetness'];
+    const wx = { sim: 'lmu', meta: mt, ch: { air: c('Ambient Temperature'), track: c('Track Temperature'), wind: c('Wind Speed'),
+      wetness: wetEv && wetEv.ts.length ? U.stepEvents(wetEv.ts, wetEv.v, t, NaN) : null } };
+    return finalize({ meta, hz, n, ch, marks, breaks, setup, warnings, wx, lmuSmoothGps: !mt.Live });
   }
 
   /* ---------- shared processing ---------- */
@@ -343,6 +353,11 @@
     if (ch.velY) { const quick = (a) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = ch.speed[i] > 20 ? a[i] : NaN; return o; }; if (U.corr(quick(ch.velY), quick(ch.latG)) > 0) flip(ch.velY); }
 
     buildLaps(s);
+    if (s.wx && STA.weather) {
+      const [i0, i1] = STA.weather.windowOf(s.laps, n);
+      s.meta.weather = s.wx.sim === 'iracing' ? STA.weather.fromIracing(s.wx.ch, s.wx.wk, i0, i1) : STA.weather.fromLmu(s.wx.ch, s.wx.meta, i0, i1);
+    }
+    delete s.wx;
     summarise(s);
     return s;
   }
@@ -566,6 +581,7 @@
       id: s.id, sim: s.meta.sim, car: s.meta.car, carClass: s.meta.carClass, track: s.trackName, fileName: s.meta.fileName,
       recordedAt: s.meta.recordedAt, laps: s.laps.filter((l) => l.complete).length, timedLaps: timed.length,
       bestLap: s.bestLap ? s.bestLap.time : null, setupId: s.setup ? s.setup.id : null, profile: s.profile, sessionType: s.meta.sessionType,
+      weather: s.meta.weather || null,
     };
   }
 
