@@ -561,16 +561,19 @@
     const rows = list.map((l) => {
       const e = findEntry(s.id, l.idx), isRef = !!e && e === ref, r = rank.get(l.idx);
       const status = !l.complete ? (l.note || 'partial') : l.pit ? 'pit lane' : !l.valid ? (l.note || 'not counted') : (l.note || '');
+      // Tow or traffic on the lap, first in the note column so it is not cut off; nothing for a clear or unknown lap.
+      const busy = STA.traffic ? STA.traffic.text(l) : '', busyWhy = busy ? STA.traffic.detail(l) : '';
       const colour = e ? 'var(' + colourVarOf(e.slot) + ')' : null;
       return h('tr', { class: (l.complete && l.valid ? '' : 'dim') + (e ? ' picked' : ''), style: e ? 'box-shadow: inset 3px 0 0 ' + colour : null,
         onclick: (ev) => { if (ev.target.closest('button, input')) return; toggle(l); } }, [
         h('td', { class: 'pick' }, h('input', { type: 'checkbox', checked: !!e, style: e ? 'accent-color: ' + colour : null,
-          'aria-label': (e ? 'Take lap ' + l.num + ' (' + letterOf(e.slot) + ') off the overlay' : 'Overlay lap ' + l.num), onchange: () => toggle(l) })),
+          'aria-label': (e ? 'Take lap ' + l.num + ' (' + letterOf(e.slot) + ') off the overlay' : 'Overlay lap ' + l.num) + (busy ? ' (' + busy + ': ' + busyWhy + ')' : ''), onchange: () => toggle(l) })),
         h('td', { class: 'num lap-letter', text: e ? letterOf(e.slot) : '', style: e ? 'color: ' + colour : null }),
         h('td', { class: 'num', text: String(l.num) }),
         h('td', { class: 'num strong', text: l.complete ? U.fmtLap(l.time) : '–' }),
         h('td', { class: 'num', text: l.complete && l.valid && best != null ? (l.time === best ? 'best' : U.fmtDelta(l.time - best)) : '', title: r ? 'Number ' + r + ' of ' + ranked.length + ' by lap time' : null }),
-        h('td', { class: 'lap-note', text: status, title: status }),
+        busy ? h('td', { class: 'lap-note', title: busyWhy + (status ? ' ' + status.replace(/^./, (c) => c.toUpperCase()) + '.' : '') }, [h('span', { class: 'lap-traffic', text: busy }), status ? ' · ' + status : ''])
+          : h('td', { class: 'lap-note', text: status, title: status }),
         h('td', {}, h('button', { class: 'pill ref' + (isRef ? ' on' : ''), type: 'button', 'aria-pressed': isRef ? 'true' : 'false', title: isRef ? 'This is the reference lap' : 'Make this the reference lap (time differences are measured against it)',
           'aria-label': 'Reference lap ' + l.num, text: 'Ref', onclick: () => { setRef(s.id, l.idx); renderAll(); } })),
       ]);
@@ -592,8 +595,9 @@
     }
     for (const p of laps) {
       const gap = ref && p !== ref && p.lap.complete && ref.lap.complete ? p.lap.time - ref.lap.time : null;
-      const where = 'Lap ' + p.lap.num + ' · ' + whenText(p.session.meta.recordedAt) + (namedSetup(p.session) ? ' · ' + namedSetup(p.session) : '');
-      const chip = h('div', { class: 'lapchip' + (p.isRef ? ' is-ref' : ''), style: 'box-shadow: inset 0 3px 0 var(' + p.colorVar + ')', title: where + ', ' + p.session.meta.car + ', ' + p.session.meta.fileName }, [
+      const busy = STA.traffic ? STA.traffic.text(p.lap) : '';
+      const where = 'Lap ' + p.lap.num + ' · ' + whenText(p.session.meta.recordedAt) + (namedSetup(p.session) ? ' · ' + namedSetup(p.session) : '') + (busy ? ' · ' + busy : '');
+      const chip = h('div', { class: 'lapchip' + (p.isRef ? ' is-ref' : ''), style: 'box-shadow: inset 0 3px 0 var(' + p.colorVar + ')', title: where + ', ' + p.session.meta.car + ', ' + p.session.meta.fileName + (busy ? '. ' + STA.traffic.detail(p.lap) : '') }, [
         h('span', { class: 'lapchip-key' }, [h('i', { class: 'sw', style: 'background: var(' + p.colorVar + ')' }), 'Lap ' + p.letter]),
         h('span', { class: 'lapchip-time num', text: p.lap.complete ? U.fmtLap(p.lap.time) : 'partial' }),
         h('span', { class: 'lapchip-meta' }, [p.isRef ? h('b', { text: 'Reference' }) : gap == null ? '' : h('b', { class: 'num', text: U.fmtDelta(gap) + ' s' }), ' ' + where]),

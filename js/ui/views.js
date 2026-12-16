@@ -577,6 +577,15 @@
     const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
   }
 
+  /* "6 laps" or "6 laps (2 in traffic)": the laps the findings were measured on, and how many of them were driven in a
+     tow or following another car. They are kept for the findings (handling.js says why); the typical lap leaves them out. */
+  function lapsFrom(s, an) {
+    const n = an.lapNums.length, plain = n + (n === 1 ? ' lap' : ' laps');
+    if (!STA.traffic || !s.meta.traffic || !s.meta.traffic.known) return plain;
+    const busy = (an.laps || []).filter((i) => !STA.traffic.counts(s.laps[i])).length;
+    return busy ? plain + ' (' + busy + ' in traffic)' : plain;
+  }
+
   /* " · dry, track 36 °C" for the state line; nothing when the weather is not recorded. */
   function weatherStrip(s) {
     const w = A().weatherOf(s.meta && s.meta.weather);
@@ -604,8 +613,13 @@
     const goalBar = h('div', { class: 'goal-bar', role: 'radiogroup', 'aria-label': 'What the setup is for' }, [h('span', { text: 'Setting up for ' }),
       ...[['race', 'A race run'], ['qualifying', 'Qualifying']].map(([g, t]) => h('button', { type: 'button', class: 'seg' + (goal === g ? ' on' : ''), role: 'radio', 'aria-checked': goal === g ? 'true' : 'false',
         disabled: g === 'race' && !st.enough ? true : null, title: g === 'race' && !st.enough ? st.why : null, text: t, onclick: () => { if (goal !== g) { A().setGoal(s, g); ui().adviceChecked = null; render(); } } }))]);
+    const bestBusy = STA.traffic ? STA.traffic.text(s.bestLap) : '';
     const where = h('p', { class: 'where' }, [run.n ? h('b', { text: 'Run ' + run.n }) : null, (run.n ? ' at ' : '') + s.trackName + ' · best ', h('b', { class: 'num', text: U.fmtLap(s.bestLap.time) }),
-      run.typical ? ' · typical ' : '', run.typical ? h('span', { class: 'num', text: U.fmtLap(run.typical) }) : null, ' · from ' + an.lapNums.length + (an.lapNums.length === 1 ? ' lap' : ' laps'),
+      bestBusy ? h('span', { title: STA.traffic.detail(s.bestLap), text: ' (' + bestBusy + ')' }) : null,
+      run.typical ? ' · typical ' : '', run.typical ? h('span', { class: 'num', text: U.fmtLap(run.typical) }) : null,
+      // The typical lap leaves out laps in a tow or following another car when the run has three others (traffic.js).
+      run.typical && run.me.lapBasis === 'clear' && run.me.lapsLeft > 0 ? h('span', { title: 'Laps driven in a tow or following another car are left out of the typical lap, so it shows the car and not the traffic.', text: ' without ' + run.me.lapsLeft + (run.me.lapsLeft === 1 ? ' lap' : ' laps') + ' in traffic' }) : null,
+      ' · from ' + lapsFrom(s, an),
       weatherStrip(s)]);
     let lastChange = null;
     const wxNow = s.meta && s.meta.weather, wxBefore = rv && !rv.first && rv.before ? rv.before.weather : null;
@@ -620,6 +634,7 @@
       const changed = rv.changes.map((c) => (STA.advisor.ROLE[c.role] ? lower(STA.advisor.labelFor(c.role, c.axle)) : lower(c.title)) + ' ' + c.from + ' → ' + c.to);
       lastChange = h('div', { class: 'last-change' }, [
         h('p', { class: 'result ' + (word === 'faster' ? 'win' : word === 'slower' ? 'loss' : 'same'), text: text }),
+        lap.trafficNote ? h('p', { class: 'changed', text: lap.trafficNote }) : null,
         h('p', { class: 'changed' }, [changed.length ? 'You changed: ' + capped(changed, 3, '; ') + '. ' : '',
           h('button', { class: 'link', type: 'button', text: 'Details', 'aria-label': 'Details: did the last change work?', onclick: () => openSection('review', 'sec-review') })]),
       ]);
@@ -956,6 +971,7 @@
     const titleOf = (key) => { const c = rv.changes.find((x) => x.key === key); return c ? lower(c.title) : key; };
     return { summary: 'Did the last change work? Full detail', children: [
       h('p', { class: 'hint', text: 'Against the run before (' + A().whenText(rv.before.recordedAt) + ', "' + rv.setupBefore.name + '"). ' + laps(rv.before, rv.after) + lapWord + '.' }),
+      lap.trafficNote ? h('p', { class: 'hint', text: lap.trafficNote }) : null,
       rv.pace ? h('p', { class: 'moved' }, [h('b', { text: 'Where the best lap moved: ' }),
         U.fmtLap(rv.pace.lapBefore) + ' → ' + U.fmtLap(rv.pace.lapAfter) + ' (' + STA.pace.secs(rv.pace.lap) + '). ' +
         (STA.pace.ZONES.filter((z) => Math.abs(rv.pace.zones[z]) >= 0.01).sort((a, b) => Math.abs(rv.pace.zones[b]) - Math.abs(rv.pace.zones[a])).map((z) => STA.pace.ZONE_TEXT[z] + ' ' + STA.pace.secs(rv.pace.zones[z])).join(', ') || 'No zone moved by a hundredth') +
@@ -971,7 +987,7 @@
         h('ul', { class: 'plain' }, drive.map((c) => h('li', {}, [h('b', { text: c.targets[0].title + ': ' }), STA.technique.forTargets(c.targets).slice(0, 2).join(' ')]))),
         h('button', { class: 'link', type: 'button', text: 'Open driving technique', onclick: () => { st.tab = 'technique'; A().renderAll(); } }),
       ]) : null,
-      h('p', { class: 'hint', text: (rv.changes.length > 1 ? rv.changes.length + ' changes at once, so the result is shared between them. ' : '') + (lap.noisy ? 'Lap times in these runs vary a lot, which weakens this. ' : '') + 'One comparison is weak evidence.' }),
+      h('p', { class: 'hint', text: (rv.changes.length > 1 ? rv.changes.length + ' changes at once, so the result is shared between them. ' : '') + (lap.noise > 0.006 ? 'Lap times in these runs vary a lot, which weakens this. ' : '') + 'One comparison is weak evidence.' }),
     ] };
   }
 

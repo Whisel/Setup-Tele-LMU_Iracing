@@ -216,6 +216,39 @@ guessed from cloud cover or temperature. A card shows it with the temperatures:
 than before you moved it" and "Did the last change work?" only use runs in the same kind of
 weather; when the run before was in different weather the tab says so and gives no verdict.
 
+## Other cars: tow and traffic
+
+A lap driven behind another car is not a clean measure of the setup, so each lap is
+labelled from the recording and the lap times the app compares leave those laps out.
+
+- **What is read.** Every iRacing `.ibt` has `CarDistAhead`: the distance along the track to
+  the nearest car ahead. Divided by your speed it is the time gap. The recording does not
+  say which car it is, or whether you are lapping it.
+- **The labels.** *Tow*: within 1 s of the car ahead on a tenth or more of the lap's
+  full-throttle straights. *Following*: within 1 s on a quarter or more of its cornering.
+  *Traffic*: less than either, but not none. Everything else is clear. Laps in Offline
+  Testing and Lone Qualify are always clear (in Lone Qualify the channel reports cars that
+  are not on your track).
+- **Where you see it.** A tag on the lap in the lap list and on its lap chip, with the shares
+  in the tooltip; "best 44.584 (following)" on the Setup advice tab when the best lap was
+  not clear; and how many of the analysed laps were in traffic.
+- **What it changes.** The typical lap and its scatter, which is what "quicker than the run
+  before" and the lap record rest on, leave out laps in a tow or following when the run has
+  at least three other laps. So do the clean laps used for fuel, tyre wear and the lap-time
+  cost of a problem. With fewer than three other laps every lap is kept, and when half or
+  more of them were in traffic the comparison says so and counts as weak evidence.
+- **What it does not change.** The best lap stays the best lap. The findings (balance,
+  locking, wheelspin) are still measured on the fastest laps, traffic or not: on the
+  owner's recordings cornering was no different when following, and leaving those laps out
+  halved the evidence in the runs it touched.
+
+Where the 1 s comes from: on the owner's FF1600 recordings the car gains about 0.13 to
+0.17 m/s² under full throttle within 1 s of the car ahead and nothing measurable beyond it
+(two separate computations agree). The SF23 showed a larger gain out to about
+1.5 s on few files; the other cars had too little close running to measure. On these
+recordings a lap in a tow was not quicker and a lap spent following was not slower, so the
+labels say where the car was, not that the lap was helped or hurt.
+
 ## Overlaying laps
 
 The lap list shows every lap in the file. When a session opens, its **three fastest** laps
@@ -920,6 +953,20 @@ you make is learned from like any other when its direction can be read: a word (
 guessed at.
 
 ## Known limits
+
+- **Tow and traffic are iRacing only.** Le Mans Ultimate's own recording has a "Time Behind
+  Next" channel, but it is the gap to the car one place ahead in the standings, not the
+  nearest car on track, and in the one race recording available it is negative most of the
+  time, so it is not read. The app's LMU recorder could write the distance to the nearest
+  car ahead from the positions of all cars in the game's shared memory; that is a change to
+  `recorder/lmu-recorder.ps1` that has to be made and tested where PowerShell is available.
+- **The tow range is one number, 1 s, for every car**, measured on the FF1600. The cut-offs
+  for the labels (a tenth of the straights, a quarter of the cornering) were chosen, not
+  fitted: only a handful of the owner's laps sit above each. What a tow is worth in lap time
+  or top speed could not be measured, so no lap time is corrected for it.
+- **The session type shown for an iRacing file names the first session of the event**
+  ("Practice") even when the laps are from qualifying or the race: 14 of the owner's 73
+  files. The traffic labels use the right one; the rest of the app does not yet.
 
 - **The wet weather labels have not met a wet recording.** All 73 of the owner's iRacing
   files and the LMU reference file are dry, so Wet, Wet to dry, Dry to wet and Mixed are

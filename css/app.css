@@ -114,6 +114,7 @@ table.laps td.strong { font-size: 14px; }
 table.laps tr.dim td { color: var(--muted); }
 table.laps tr[style] td:first-child { padding-left: 7px; }
 .lap-note { font-size: 11px; color: var(--muted); max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lap-traffic { color: var(--ink-2); } /* tow / following / traffic on a lap: one step brighter than the note */
 .lap-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12.5px; }
 .lap-tools-end { display: flex; gap: 10px; }
 .lap-count select { font-size: 12.5px; padding: 2px 4px; }

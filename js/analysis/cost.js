@@ -33,8 +33,9 @@
   function cleanLaps(session) {
     const conds = STA.stint ? STA.stint.conditions(session) : [];
     if (conds.length) return STA.stint.cleanLaps(session, conds).map((c) => ({ idx: c.idx, num: c.num, fuel: c.fuel0, time: c.time }));
-    const c = session.laps.filter((l) => l.complete && l.valid && !l.pit && l.time);
+    let c = session.laps.filter((l) => l.complete && l.valid && !l.pit && l.time);
     if (!c.length) return [];
+    if (STA.traffic) c = STA.traffic.prefer(c).laps; // laps in a tow or following left out when three others remain, as stint.cleanLaps does
     const best = Math.min(...c.map((l) => l.time));
     return c.filter((l) => l.time <= best * 1.03).map((l) => ({ idx: l.idx, num: l.num, fuel: 0, time: l.time }));
   }

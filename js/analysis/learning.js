@@ -62,9 +62,14 @@
 
   /* What to keep from a session so later sessions can be compared with it. */
   function snapshot(session, an, tech) {
-    const timed = session.laps.filter((l) => l.complete && l.valid).map((l) => l.time).sort((a, b) => a - b);
+    // Laps in a tow or following another car are left out when the run has at least three others (traffic.js), so
+    // they do not set the typical lap; then the laps within 3% of the best of those kept.
+    const all = session.laps.filter((l) => l.complete && l.valid), kept = STA.traffic ? STA.traffic.prefer(all) : { laps: all, basis: 'all', left: 0 };
+    const timed = kept.laps.map((l) => l.time).sort((a, b) => a - b);
     const near = timed.filter((t) => t <= timed[0] * 1.03);
-    const out = { v: SNAPSHOT_V, prof: STA.pace ? STA.pace.profile(session, an && an.balance ? an.balance.gmax : null) : null, medianLap: near.length ? U.median(near) : null, lapSpread: near.length >= 3 ? U.std(near) : null, findings: [], balance: null, metrics: {}, habits: [] };
+    const busy = STA.traffic ? all.filter((l) => !STA.traffic.counts(l)).length : 0; // laps in a tow or following
+    const out = { v: SNAPSHOT_V, prof: STA.pace ? STA.pace.profile(session, an && an.balance ? an.balance.gmax : null) : null, medianLap: near.length ? U.median(near) : null, lapSpread: near.length >= 3 ? U.std(near) : null,
+      lapBasis: kept.basis, lapsLeft: kept.left, trafficShare: all.length ? +(busy / all.length).toFixed(3) : 0, findings: [], balance: null, metrics: {}, habits: [] };
     if (!an) return out;
     // raw: the severity before it was scaled down for coming second to another problem. cause and
     // withSlide pick the rule list (see advisor.ruleFor), so a later session can tell what a change was for.
@@ -320,8 +325,13 @@
     // Lap times that vary a lot make a small difference meaningless.
     const noise = Math.max(0.003, ((before.lapSpread || 0) + (after.lapSpread || 0)) / 2 / (paceB || 1)) + 0.5 * fuelBlur;
     const fair = rel == null ? null : rel - fuelShift; // the lap-time change with the fuel taken out
-    return { before: paceB, after: paceA, rel, fair, word: rel == null ? 'unknown' : fair <= -noise ? 'faster' : fair >= noise ? 'slower' : 'same', noise, noisy: noise > 0.006,
+    // A run with fewer than three laps out of traffic keeps every lap (traffic.js); when half or more of them were in traffic the
+    // typical lap says less about the setup. The numbers stay as they are: a tow lap was not shown to be quicker.
+    const busy = (r) => r.lapBasis === 'all' && r.trafficShare >= 0.5, tb = busy(before), ta = busy(after);
+    const out = { before: paceB, after: paceA, rel, fair, word: rel == null ? 'unknown' : fair <= -noise ? 'faster' : fair >= noise ? 'slower' : 'same', noise, noisy: noise > 0.006,
       fuelDiff, fuelShift, fuelBlur, fuelNote: fuelDiff != null && Math.abs(fuelDiff) >= 5 ? 'The runs carried different fuel (' + before.fuelAvg.toFixed(0) + ' L against ' + after.fuelAvg.toFixed(0) + ' L on average), worth about ' + (fuelBlur * (paceB || 0)).toFixed(2) + ' s a lap on its own; that is taken out before the laps are compared.' : '' };
+    if (tb || ta) Object.assign(out, { traffic: true, noisy: true, trafficNote: 'Most laps of ' + (tb && ta ? 'both runs were' : tb ? 'the run before were' : 'this run were') + ' driven in traffic, so the lap times say less about the setup.' });
+    return out;
   }
   function judge(before, after, setupBefore, setupAfter, notes, learned, feel) {
     const LEARNED = { effect: 'Learned on this car: it cut this problem before.' };

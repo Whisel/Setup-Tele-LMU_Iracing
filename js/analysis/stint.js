@@ -103,8 +103,10 @@
 
   /* The clean laps of the session: timed, not in the pit lane, within 3% of the best. */
   function cleanLaps(session, conds) {
-    const c = conds.filter((x) => x.valid && !x.pit && x.time);
+    let c = conds.filter((x) => x.valid && !x.pit && x.time);
     if (!c.length) return [];
+    // Laps in a tow or following are left out when at least three others remain (traffic.js); the best is then the best of those kept.
+    if (STA.traffic) { const keep = new Set(STA.traffic.prefer(c.map((x) => session.laps[x.idx])).laps.map((l) => l.idx)); c = c.filter((x) => keep.has(x.idx)); }
     const best = Math.min(...c.map((x) => x.time));
     return c.filter((x) => x.time <= best * 1.03);
   }

@@ -20,7 +20,9 @@
     'Lat', 'Lon', 'Alt', 'OnPitRoad', 'IsOnTrack', 'FuelLevel', 'BrakeABSactive', 'CFSRrideHeight', 'TrackTempCrew', 'AirTemp',
     'dcBrakeBias', 'dcTractionControl', 'dcABS',
     // weather (js/model/weather.js); TrackTemp is the deprecated name of TrackTempCrew, read only when that is missing
-    'TrackTemp', 'TrackWetness', 'Precipitation', 'WeatherDeclaredWet', 'Skies', 'RelativeHumidity', 'WindVel'];
+    'TrackTemp', 'TrackWetness', 'Precipitation', 'WeatherDeclaredWet', 'Skies', 'RelativeHumidity', 'WindVel',
+    // other cars on track (js/model/traffic.js): distance to the nearest car ahead, and which session of the file a sample is in
+    'CarDistAhead', 'SessionNum'];
   for (const w of ['LF', 'RF', 'LR', 'RR']) {
     for (const s of ['speed', 'pressure', 'tempL', 'tempM', 'tempR', 'tempCL', 'tempCM', 'tempCR', 'rideHeight', 'shockDefl', 'wearL', 'wearM', 'wearR']) IBT_WANT.push(w + s);
   }
@@ -95,6 +97,8 @@
       wheelSpeed: four('speed'), tyrePress: four('pressure'), tyreTempI: temps('I'), tyreTempM: temps('M'), tyreTempO: temps('O'),
       rideH: four('rideHeight'), suspPos: four('shockDefl'),
     };
+    // Distance to the nearest car ahead (m), kept for the traffic labels and the browser; not put on the lap grid.
+    if (v('CarDistAhead')) ch.carAhead = f32(v('CarDistAhead'));
 
     // Unwrap LapDist into a continuous distance; note discontinuities (tow, reset).
     const ld = v('LapDist'), lapNo = v('Lap'), spd = ch.speed;
@@ -159,9 +163,13 @@
       car: meta.car, carClass: meta.carClass, track: trackName(meta), name: cleanSetupName(meta.setupName) || runName(meta.recordedAt),
     }) : null;
     // Weather readings, turned into meta.weather once the timed laps are known (finalize), then dropped.
+    // The session type of a sample, from SessionNum and the session text; labels the laps once they are known (finalize).
+    const sessions = (info.SessionInfo || {}).Sessions || [], sNum = v('SessionNum');
+    const typeOf = (k) => { const e = sessions.find((x) => parseInt(x.SessionNum, 10) === k) || sessions[k] || {}; return e.SessionType || ''; };
+    const tr = { sim: 'iracing', kindAt: (i) => (sNum ? typeOf(Math.round(sNum[Math.min(n - 1, Math.max(0, i))])) : sessType) };
     const wx = { sim: 'iracing', wk, ch: { air: v('AirTemp'), track: v('TrackTempCrew') || v('TrackTemp'), wetness: v('TrackWetness'), rain: v('Precipitation'),
       declared: v('WeatherDeclaredWet'), skies: v('Skies'), wind: v('WindVel'), humidity: v('RelativeHumidity') } };
-    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, wearReadings, wx, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
+    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, wearReadings, wx, tr, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
   }
 
   /* Name for a setup that only exists inside a telemetry file. */
@@ -358,6 +366,18 @@
       s.meta.weather = s.wx.sim === 'iracing' ? STA.weather.fromIracing(s.wx.ch, s.wx.wk, i0, i1) : STA.weather.fromLmu(s.wx.ch, s.wx.meta, i0, i1);
     }
     delete s.wx;
+    // Other cars on track: iRacing with the CarDistAhead channel only. Everything else has no record (lap.traffic null).
+    if (STA.traffic) {
+      const tr = s.tr, kindAt = tr && tr.kindAt;
+      s.meta.traffic = tr && tr.sim === 'iracing' ? STA.traffic.label(s.laps, ch, kindAt) : (s.laps.forEach((l) => { l.traffic = null; }), { known: false });
+      // The session type most of the timed laps were driven in; meta.sessionType names session 0 of the file.
+      const count = new Map();
+      if (kindAt) for (const l of s.laps) if (l.complete && l.valid) { const k = kindAt(l.i0); if (k) count.set(k, (count.get(k) || 0) + 1); }
+      let kind = s.meta.sessionType, most = 0; for (const [k, c] of count) if (c > most) { kind = k; most = c; }
+      s.meta.sessionKind = kind;
+      if (s.meta.traffic.known && STA.traffic.ALONE_KINDS.test(kind)) s.meta.traffic.alone = true;
+    }
+    delete s.tr;
     summarise(s);
     return s;
   }
@@ -581,7 +601,7 @@
       id: s.id, sim: s.meta.sim, car: s.meta.car, carClass: s.meta.carClass, track: s.trackName, fileName: s.meta.fileName,
       recordedAt: s.meta.recordedAt, laps: s.laps.filter((l) => l.complete).length, timedLaps: timed.length,
       bestLap: s.bestLap ? s.bestLap.time : null, setupId: s.setup ? s.setup.id : null, profile: s.profile, sessionType: s.meta.sessionType,
-      weather: s.meta.weather || null,
+      weather: s.meta.weather || null, traffic: s.meta.traffic && s.meta.traffic.known ? Object.assign({}, s.meta.traffic) : null,
     };
   }
 

@@ -45,20 +45,26 @@
   const BAND_RANGE = { low: 'under 100 km/h', medium: '100–160 km/h', high: 'over 160 km/h' };
   const PHASE_TEXT = { entry: 'Corner entry', mid: 'Mid-corner', exit: 'Corner exit' };
 
-  function pickLaps(session, lapIdxs) {
-    if (lapIdxs && lapIdxs.length) return lapIdxs.map((i) => session.laps[i]).filter((l) => l && l.complete);
+  /* The laps to analyse, with where they came from: the caller's (the driver chose them), else the fastest six within
+     3% of the best. Laps in a tow or following another car are NOT left out here, unlike for lap times (traffic.js):
+     the owner's recordings showed no change in cornering when following (minimum corner speed was not lower), and
+     leaving them out halved the laps behind the findings in the runs it touched. The display says how many of the
+     analysed laps were in traffic. */
+  function pick(session, lapIdxs) {
+    if (lapIdxs && lapIdxs.length) return { laps: lapIdxs.map((i) => session.laps[i]).filter((l) => l && l.complete), basis: 'chosen', left: 0 };
     const timed = session.laps.filter((l) => l.complete && l.valid).sort((a, b) => a.time - b.time);
-    if (!timed.length) return session.laps.filter((l) => l.complete).slice(0, 3);
-    return timed.filter((l) => l.time <= timed[0].time * 1.03).slice(0, 6);
+    if (!timed.length) return { laps: session.laps.filter((l) => l.complete).slice(0, 3), basis: 'all', left: 0 };
+    return { laps: timed.filter((l) => l.time <= timed[0].time * 1.03).slice(0, 6), basis: 'all', left: 0 };
   }
+  function pickLaps(session, lapIdxs) { return pick(session, lapIdxs).laps; }
 
   const REAR_ARM = 1.35; // m, centre of gravity to rear axle (nominal)
 
   function conf(n) { return n >= 3 ? 'high' : n === 2 ? 'medium' : 'low'; }
 
   function analyse(session, lapIdxs) {
-    const laps = pickLaps(session, lapIdxs);
-    const out = { laps: laps.map((l) => l.idx), lapNums: laps.map((l) => l.num), findings: [], balance: null, wheels: null, tyres: null, ride: null, brakes: null, gearing: null, notes: [] };
+    const picked = pick(session, lapIdxs), laps = picked.laps;
+    const out = { laps: laps.map((l) => l.idx), lapNums: laps.map((l) => l.num), lapBasis: picked.basis, lapsLeft: picked.left, findings: [], balance: null, wheels: null, tyres: null, ride: null, brakes: null, gearing: null, notes: [] };
     if (!laps.length || !session.corners.length) {
       out.notes.push('No complete lap with corners the app can find. Drive one full lap that does not pass through the pits, then load the run.');
       return out;
