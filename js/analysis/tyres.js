@@ -12,8 +12,15 @@
               carcass temperature, so they are held to the window directly. They are too
               smooth to show short spikes.
 
-   The window is a general guide (80–100 °C) unless the driver has set one for the car,
-   for example from the ideal temperature LMU shows in its pit menu. */
+   The window is, in this order: the one the driver set for the car (for example from the
+   ideal temperature LMU shows in its pit menu), a published figure for the car or class
+   (PUBLISHED below), or a general guide (80–100 °C).
+
+   Published figures were searched for in December 2026, for every class in both sims.
+   Only one could be used. iRacing's manuals give no target temperature for any car opened
+   (nine manuals), and the coaching figures for its GT3 cars disagree (80–90 °C and
+   85–105 °C) and are for on-track readings, not the pit readings the app judges by; so no
+   iRacing car has an entry. For LMU, Studio 397 publishes a window for LMP3 only. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -32,10 +39,25 @@
     return session.meta.tyreLive ? 'relative' : null;
   }
 
-  function windowFor(sim, car) {
-    const mine = STA.library && STA.library.tyreWindow ? STA.library.tyreWindow.get(sim, car) : null;
-    return mine ? { lo: mine.lo, hi: mine.hi, mine: true } : { lo: DEFAULT.lo, hi: DEFAULT.hi, mine: false };
+  /* Windows a source states for a car or class in one sim. `cls` is matched against the class the recording gives,
+     `car` against its car name (LMU names the entry, e.g. "Ferrari AF Corse 2025 #50:LM", so the class is the main handle).
+     The LMP3 class text has not been seen in a recording: both likely spellings and the two cars the guide covers are matched. */
+  const PUBLISHED = [
+    { sim: 'lmu', name: 'LMP3', cls: /lmp ?3|^p3$/i, car: /ligier|js ?p325|ginetta|g61/i, lo: 85, hi: 95, by: 'Studio 397, LMP3 Quick Setup Guide (22 December 2025)', url: 'https://lemansultimate.com/?p=3955' },
+  ];
+  function published(sim, car, carClass) {
+    return PUBLISHED.find((e) => e.sim === sim && ((carClass && e.cls.test(String(carClass).trim())) || (car && e.car.test(String(car))))) || null;
   }
+
+  /* { lo, hi, mine }, with `pub` (the PUBLISHED entry) added when the window comes from a source. */
+  function windowFor(sim, car, carClass) {
+    const mine = STA.library && STA.library.tyreWindow ? STA.library.tyreWindow.get(sim, car) : null;
+    if (mine) return { lo: mine.lo, hi: mine.hi, mine: true };
+    const pub = published(sim, car, carClass);
+    return pub ? { lo: pub.lo, hi: pub.hi, mine: false, pub } : { lo: DEFAULT.lo, hi: DEFAULT.hi, mine: false };
+  }
+  /* Where a window comes from, for a sentence: "your window for this car", "published for LMP3 by …", "a general guide". */
+  const sourceText = (win) => (win.mine ? 'your window for this car' : win.pub ? 'published for ' + win.pub.name + ' by ' + win.pub.by : 'a general guide');
 
   /* Smoothed surface temperature (mean of inner, middle, outer) for one wheel on a lap grid. */
   function surface(g, w) {
@@ -127,14 +149,14 @@
 
   const DRIVE = {
     front: {
-      braking: 'The front is sliding or close to locking at the end of the braking. Ease off the pedal more gradually as you turn in.',
-      mid: 'The front is scrubbing through the middle of the corner. Arrive a little slower and use less steering until the front bites.',
-      exit: 'The front is being dragged wide on the way out. Unwind the steering as you add throttle.',
+      braking: 'Ease off the pedal more gradually as you turn in: the front is sliding or close to locking at the end of the braking.',
+      mid: 'Arrive a little slower and use less steering until the front bites: the front is scrubbing through the middle of the corner.',
+      exit: 'Unwind the steering as you add throttle: the front is being dragged wide on the way out.',
     },
     rear: {
-      braking: 'The rear is moving around under braking. Brake a little straighter and blip the downshifts so the rear wheels do not lock.',
-      mid: 'The rear is sliding through the middle of the corner. Keep the car settled: steady throttle, no sudden lift.',
-      exit: 'The rear is spinning up or sliding as you go back to the throttle. Squeeze the throttle in more gradually, or short-shift.',
+      braking: 'Brake a little straighter and blip the downshifts so the rear wheels do not lock: the rear is moving around under braking.',
+      mid: 'Keep the car settled with a steady throttle and no sudden lift: the rear is sliding through the middle of the corner.',
+      exit: 'Squeeze the throttle in more gradually, or short-shift: the rear is spinning up or sliding as you go back to the throttle.',
     },
   };
   function driveTip(spot) { return DRIVE[spot.w < 2 ? 'front' : 'rear'][spot.phase]; }
@@ -155,7 +177,7 @@
     const readings = (session.tyreReadings || []).slice(1); // the first is whatever the tyres held when recording began
     const out = []; let cur = null, prev = null;
     for (const l of session.laps) {
-      const reset = prev && session.breaks && session.breaks.some((b) => b > prev.i0 && b <= l.i0 + 2 * hz);
+      const reset = prev && session.breaks && session.breaks.some((b) => b > prev.i0 + 2 * hz && b <= l.i0 + 2 * hz); // each reset counts for one lap only
       const read = prev && readings.some((r) => r.i > prev.i1 - 2 * hz && r.i <= l.i0 + 2 * hz);
       if (!cur || startsInPit(l) || reset || read) { cur = { laps: [] }; out.push(cur); }
       const temps = lapAvg(l);
@@ -242,7 +264,7 @@
   function analyse(session, lapIdxs) {
     const mode = modeOf(session);
     if (!mode) return null;
-    const win = windowFor(session.meta.sim, session.meta.car);
+    const win = windowFor(session.meta.sim, session.meta.car, session.meta.carClass);
     const laps = (lapIdxs || []).map((i) => session.laps[i]).filter((l) => l && l.complete);
     const grids = laps.map((l) => S().lapGrid(session, l));
     const info = { mode, win, laps: laps.map((l) => l.idx), lapNums: laps.map((l) => l.num) };
@@ -269,10 +291,10 @@
   function findings(info) {
     if (!info || !info.avg) return [];
     const out = [], src = info.mode === 'window' ? 'Average tyre temperature over laps ' + info.lapNums.join(', ') : 'Carcass readings iRacing took in the pits after lap ' + info.reading.afterLap;
-    const winText = info.win.lo + '–' + info.win.hi + ' °C' + (info.win.mine ? ' (your window for this car)' : ' (a general guide; set the window for this car on the Driving technique tab)');
+    const winText = info.win.lo + '–' + info.win.hi + ' °C' + ' (' + sourceText(info.win) + (info.win.mine ? '' : '; set your own on the Driving technique tab') + ')';
     for (const [axle, a, b] of [['front', 0, 1], ['rear', 2, 3]]) {
       const ta = info.avg[a], tb = info.avg[b], t = (ta + tb) / 2;
-      const conf = info.win.mine ? 'medium' : 'low';
+      const conf = info.win.mine || info.win.pub ? 'medium' : 'low';
       if (ta < info.win.lo && tb < info.win.lo) out.push({ id: 'tyre-cold-' + axle, kind: 'tyreCold', axle, area: 'Tyres', title: (axle === 'front' ? 'Front' : 'Rear') + ' tyres below their window',
         detail: 'About ' + t.toFixed(0) + ' °C against a window of ' + winText + '.', evidence: src + '.', severity: U.clamp((info.win.lo - t) / 25, 0.2, 0.7), confidence: conf });
       else if (ta > info.win.hi && tb > info.win.hi) out.push({ id: 'tyre-hot-' + axle, kind: 'tyreHot', axle, area: 'Tyres', title: (axle === 'front' ? 'Front' : 'Rear') + ' tyres above their window',
@@ -281,5 +303,5 @@
     return out;
   }
 
-  STA.tyres = { DEFAULT, WHEEL_TEXT, REL_STEPS, WIN_STEPS, modeOf, windowFor, surface, lapMap, hotSpots, runs, warmup, shares, routine, analyse, findings, driveTip };
+  STA.tyres = { DEFAULT, PUBLISHED, published, sourceText, WHEEL_TEXT, REL_STEPS, WIN_STEPS, modeOf, windowFor, surface, lapMap, hotSpots, runs, warmup, shares, routine, analyse, findings, driveTip };
 })(typeof window !== 'undefined' ? window : globalThis);

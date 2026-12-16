@@ -56,6 +56,7 @@
     abs: { name: 'ABS', t: ['Raise ABS', 'Lower ABS'], by: '1 step' },
     engineBraking: { name: 'engine braking', t: ['Increase engine braking', 'Reduce engine braking'], by: '1 step' },
     finalDrive: { name: 'final drive / top gear', t: ['Lengthen the final drive or top gear', 'Shorten the final drive or top gear'], by: '1 step' },
+    gear: { name: 'gear ratios', t: ['Fit longer gear ratios', 'Fit shorter gear ratios'], by: '1 step' },
   };
 
   function titleFor(role, dir, axle) {
@@ -100,11 +101,15 @@
       o('rideHeight', 'rear', '+', 'More rake moves aero balance forward.', 'Less rear stability.'),
       o('arb', 'front', '-', 'More front grip in roll.', 'Slower response.'),
     ],
+    // The differential comes last here. iRacing's own car manuals (Aston Martin GT3, Dallara IR18) say more
+    // preload and more lock add oversteer on the throttle, so the app's old first answers (less lock, less
+    // preload) pushed the wrong way; other guides say the opposite for lock under power, so that one is
+    // offered last and marked as depending on the car.
     'understeer|exit|slow': [
-      o('diffPower', null, '-', 'Less lock under power stops the rear axle pushing the car straight on.', 'More inside-wheel spin.'),
-      o('diffPreload', null, '-', 'Frees the rear axle on throttle pick-up.', 'Less drive off slow corners.'),
       o('arb', 'rear', '+', 'Moves roll stiffness rearward so the front keeps its grip on throttle.', 'Less traction.'),
-      o('slowRebound', 'front', '-', 'Lets the front extend so its tyres stay in contact as weight moves rearward.', 'Less platform control.'),
+      o('slowRebound', 'front', '-', 'Lets the front extend so its tyres stay in contact as weight moves rearward.', 'Less platform control. Depends on the car: some guides say the opposite.'),
+      o('diffPreload', null, '+', 'More preload helps the rear axle turn the car as the power goes on.', 'More understeer off the throttle on the way in; can snap if the throttle is abrupt.'),
+      o('diffPower', null, '-', 'On some cars less lock under power stops the rear axle pushing the car straight on.', 'Depends on the car: on others it adds understeer on the throttle. More inside-wheel spin.'),
     ],
     'understeer|exit|fast': [
       o('rearWing', 'rear', '-', 'Moves aero balance forward.', 'Less rear stability.'),
@@ -193,7 +198,14 @@
       o('thirdSpring', '@', '+', 'Holds the car up as downforce builds.', 'Less compliance over bumps.'),
       o('spring', '@', '+', 'Holds the car up.', 'Less mechanical grip.'),
     ],
-    limiter: [o('finalDrive', null, '+', 'Raises the speed at which top gear runs out.', 'Slightly weaker acceleration.')],
+    limiter: [o('finalDrive', null, '+', 'Raises the speed at which top gear runs out.', 'Slightly weaker acceleration.'),
+      o('gear', null, '+', 'A longer top gear (or gear stack) raises the speed at which it runs out.', 'Slightly weaker acceleration.')],
+    // Geared too long: top gear never reaches the top of the rev range, or is never used. Shorter gearing puts the
+    // engine nearer peak power everywhere on the lap.
+    gearLong: [o('finalDrive', null, '-', 'Shorter gearing keeps the engine nearer peak power everywhere and uses the whole rev range by the end of the longest straight.', 'Lower top speed in a tow; more gear changes.'),
+      o('gear', null, '-', 'Shorter ratios (or the short gear stack) keep the engine nearer peak power and use the whole rev range by the end of the longest straight.', 'Lower top speed in a tow; more gear changes.')],
+    gearBog: [o('gear', null, '-', 'A shorter low gear keeps the revs in the power band out of slow corners.', 'One more gear change on the following straight.'),
+      o('finalDrive', null, '-', 'Shortens every gear, so the revs are higher out of slow corners.', 'Top gear runs out sooner: check the fastest point of the lap.')],
     brakeHot: [o('brakeDuct', '@', '-', 'More cooling air to the discs.', 'More drag and cooler tyres.')],
     // Brake heat soaks into the wheel and tyre, so ducts move tyre temperature a little. Pressure and
     // camber change it too, but which way depends on the car, so they are left to the driver.
@@ -230,6 +242,7 @@
        dampers         only while the car rolls or pitches: front bump and rear rebound on the way in,
                        rear bump and front rebound on the way out
        brake bias, engine braking, coast side of the differential: the way in
+       differential preload: understeer off the throttle, oversteer on it (iRacing car manuals)
      Left out: traction control (it only cuts power once the rear slips, so it moves no balance);
      tyre pressure (the direction depends on which side of its best the tyre is on); the power side
      of the differential (more lock pushes on first throttle, then snaps when both tyres let go). */
@@ -242,7 +255,7 @@
     'toe|front': [0.4, 0.1, 0], 'toe|rear': [0.4, 0.2, 0.5],
     'slowBump|front': [0.4, 0, 0], 'slowBump|rear': [-0.3, 0, -0.5],
     'slowRebound|front': [0, 0, 0.3], 'slowRebound|rear': [-0.4, 0, 0],
-    'brakeBias|': [0.7, 0, 0], 'diffCoast|': [0.7, 0.2, 0], 'diffPreload|': [0.4, 0.4, 0.2],
+    'brakeBias|': [0.7, 0, 0], 'diffCoast|': [0.7, 0.2, 0], 'diffPreload|': [0.4, 0.2, -0.25],
     'engineBraking|': [-0.5, 0, 0],
   };
   const PH = ['entry', 'mid', 'exit'], BD = ['low', 'medium', 'high'];
@@ -258,18 +271,25 @@
        power  the rear steps out or spins up on the throttle (exit only) */
   function stateOf(analysis) {
     const st = {};
-    for (const ph of PH) st[ph] = { us: { low: 0, medium: 0, high: 0 }, os: { low: 0, medium: 0, high: 0 }, idx: {}, felt: {} };
+    for (const ph of PH) st[ph] = { us: { low: 0, medium: 0, high: 0 }, os: { low: 0, medium: 0, high: 0 }, idx: {}, src: {}, felt: {} };
     st.exit.power = 0;
-    const M = analysis.balance && analysis.balance.matrix;
-    if (M) for (const ph of PH) for (const b of BD) {
+    // For a race the start and the end of the run are checked as well (stint.js): a change must not
+    // make either end worse. Each part of the corner takes the end of the run where it leans furthest.
+    const mats = analysis.balance ? [analysis.balance.matrix].concat(analysis.balance.ends || []).filter(Boolean) : [];
+    // src: which laps a figure comes from, so the reason can say so (0 the analysed laps, 1 the full-tank laps, 2 the light-tank laps)
+    mats.forEach((M, k) => { for (const ph of PH) for (const b of BD) {
       const v = M[ph][b] && M[ph][b].idx;
       if (v == null) continue;
-      st[ph].idx[b] = v;
-      st[ph].us[b] = U.clamp((v - 0.15) / 0.5, 0, 1);   // +25% reads 0.2, +40% reads 0.5
-      st[ph].os[b] = U.clamp((-v - 0.03) / 0.3, 0, 1);  // −10% reads 0.23
-    }
+      const us = U.clamp((v - 0.15) / 0.5, 0, 1), os = U.clamp((-v - 0.03) / 0.3, 0, 1); // +25% reads 0.2, +40% 0.5; −10% reads 0.23
+      const put = () => { st[ph].idx[b] = v; st[ph].src[b] = k; };
+      if (us > st[ph].us[b] || (us === 0 && os === 0 && st[ph].idx[b] == null)) { st[ph].us[b] = Math.max(st[ph].us[b], us); if (us > 0 || st[ph].idx[b] == null) put(); }
+      if (os > st[ph].os[b]) { st[ph].os[b] = os; if (!(st[ph].us[b] > os)) put(); }
+    } });
+    // A slide or push that is not shown to cost time (cost.js) is protected less: its weight in this check is
+    // scaled the way its rank is. Never for something the driver felt.
     for (const f of analysis.findings || []) {
-      const w = f.raw != null ? f.raw : f.severity || 0;
+      const k = f.costK != null && f.costK < 1 && !f.felt && !f.agreed ? f.costK : 1;
+      const w = (f.raw != null ? f.raw : f.severity || 0) * k;
       if ((f.kind === 'wheelspin' && f.axle !== 'front') || f.kind === 'traction' || (f.kind === 'oversteer' && f.cause === 'power' && f.phase !== 'entry')) { st.exit.power = Math.max(st.exit.power, w); continue; }
       if ((f.kind !== 'understeer' && f.kind !== 'oversteer') || !st[f.phase]) continue;
       const side = f.kind === 'understeer' ? 'us' : 'os';
@@ -292,14 +312,14 @@
       const s = sh[k];
       if (Math.abs(s) < 0.3) return;
       const side = s > 0 ? 'us' : 'os';
-      for (const b of BD) take(st[ph][side][b] * Math.abs(s) * reach[b], { ph, side, band: b, idx: st[ph].idx[b], felt: !!st[ph].felt[side] });
+      for (const b of BD) take(st[ph][side][b] * Math.abs(s) * reach[b], { ph, side, band: b, idx: st[ph].idx[b], src: st[ph].src[b] || 0, felt: !!st[ph].felt[side] });
       // Taking grip or drive from the rear axle of a car that already steps out on the throttle.
       if (ph === 'exit' && s < 0 && st.exit.power && axle !== 'front') take(st.exit.power * Math.abs(s), { ph, side: 'power' });
     });
     if (!worst) return null;
     const pct = (v) => (v > 0 ? '+' : '−') + Math.abs(Math.round(v * 100)) + '%';
     worst.text = worst.side === 'power' ? 'would take traction from the rear, which already steps out on the throttle'
-      : worst.side === 'us' ? 'would add understeer ' + PH_WHERE[worst.ph] + ', where ' + (worst.felt ? 'you already felt it' : 'the front already pushes' + (worst.idx != null && worst.idx >= 0.15 ? ' (' + pct(worst.idx) + ')' : ''))
+      : worst.side === 'us' ? 'would add understeer ' + PH_WHERE[worst.ph] + ', where ' + (worst.felt ? 'you already felt it' : 'the front already pushes' + (worst.idx != null && worst.idx >= 0.15 ? ' (' + pct(worst.idx) + (worst.src === 1 ? ' on the full-tank laps' : worst.src === 2 ? ' on the light-tank laps' : '') + ')' : ''))
         : 'would loosen the rear ' + PH_WHERE[worst.ph] + ', where ' + (worst.felt ? 'you already felt it step out' : 'it already slides');
     return worst;
   }
@@ -378,6 +398,7 @@
     if (!params.length) return { params, why: label + ' (not adjustable on this car)' };
     if (blocked && blocked.has(blockKey(role, axle, dir))) return { params: [], why: titleFor(role, dir, axle) + ' (you marked this as not possible)' };
     if (contested && contested.has(blockKey(role, axle, dir))) return { params: [], contested: true, why: titleFor(role, dir, axle) + ' (' + contestText(contested.get(blockKey(role, axle, dir))) + ')' };
+    if ((role === 'gear' || role === 'finalDrive') && gearEnd(params, dir)) return { params: [], why: label + ' (already the ' + (dir === '-' ? 'shortest' : 'longest') + ': ' + params[0].raw + ')' };
     const stuck = params.map((p) => SU().limitReason(p, dir, limits));
     if (stuck.every(Boolean)) return { params: [], why: label + ' (' + stuck[0] + ')' };
     return { params: params.filter((p, i) => !stuck[i]), why: null };
@@ -411,6 +432,65 @@
 
   /* What earlier sessions say about a change on this car (see learning.js), as a score
      factor and a sentence. stats = { tried, helped, none, hurt }. */
+  /* ---------- what the lap times on record say ----------
+     opts.lapEvidence (learning.knowledge): "role|axle|dir" -> { faster, slower, same, net, n, title, trials, tracks }.
+     Every change made on this car counts, whatever it was for; one made with k others counts 1/k.
+     "Followed by faster laps" is a correlation (the driver also improves, the track changes), so it is weighed:
+       a lead of 2 or more, which is two runs' worth (one result on four to six laps is not a pattern: on the
+       owner's FF1600 sessions a single quicker run after a poor one would have held the direction the next
+       three runs then went), and a net gain in seconds:
+         - the opposite of this change paid -> the change is left out, unless the problem it answers is measured
+           to cost time on these laps, was felt by the driver, or is not a balance trade (a floor on the ground)
+         - this change cost time            -> the same
+         - this change paid                 -> marked, and one more step is offered when nothing argues against it
+       a lead of 1 to 2 (one run's worth): the change is offered, marked as against the record.
+       Less than that (a change made once with others) says nothing: on the same sessions a brake-bias step made
+       with one other change tagged every later run.
+
+     Separately, and before any of that, the driver's own direction at this track (opts.trail, with the laps since):
+     a setting the driver has been moving one way while the typical lap and the best lap both got quicker is not
+     turned round, by a rule or by a take-back. The exceptions are the same three. This is the stopwatch and the
+     driver's intent together; it lapses as soon as this run is no longer quicker than the run before the move, by
+     the same test every other lap comparison uses (learning.lapVerdict).
+
+     In the lap record the latest result counts most: once the last step in a direction was followed by slower laps, that direction
+     no longer counts as having paid. When both directions paid, the record says nothing. */
+  function againstStreak(trail, key, dir) {
+    const e = trail && trail.get(key);
+    // Quicker now than before the move began, and the run in which the (last) step was made was not itself a slower
+    // one: a gain that came later from something else is not this move's.
+    if (!e || e.dir === dir || !e.lap || (e.own && e.own.slower)) return null;
+    const moved = 'you moved this the other way (' + e.from + ' → ' + e.to + (e.n > 1 ? ', ' + e.n + ' steps' : '') + ')';
+    const by = e.lap.secs < 0 ? Math.abs(e.lap.secs).toFixed(2) + ' s on a typical lap' : null;
+    // By more than the scatter of the two runs: the suggestion is left out.
+    if (e.lap.faster) return { hold: true, text: moved + ' and your laps are quicker than before you did' + (by ? ', by ' + by : ' once the fuel is allowed for') };
+    // Quicker, but by less than the laps vary: said beside the suggestion, which is ranked down and not ticked.
+    if (e.lap.inside) return { hold: false, text: moved + ' and your typical lap since is ' + (by ? by.replace(' on a typical lap', '') + ' quicker' : 'no slower') + ', which is inside the scatter of these runs' };
+    return null;
+  }
+  const LAP_HOLD = 2, LAP_LEAN = 1;
+  // What suited one circuit says nothing about the next for these: only runs at this track count.
+  const TRACK_BOUND = { gear: 1, finalDrive: 1, rearWing: 1, frontAero: 1, rearAeroPart: 1, frontAeroPart: 1, aeroTrim: 1 };
+  const evAt = (e, track) => (!e ? null : TRACK_BOUND[e.role] ? (e.tracks && e.tracks[U.slug(track || '')]) || null : e);
+  const lead = (e) => (e ? e.faster - e.slower : 0);
+  const lastWord = (e) => (e && e.trials && e.trials.length ? e.trials[e.trials.length - 1].word : null);
+  const paid = (e) => (e && e.net < 0 && lastWord(e) !== 'slower' ? Math.max(0, lead(e)) : 0);
+  const lost = (e) => (e && e.net > 0 && lastWord(e) !== 'faster' ? Math.max(0, -lead(e)) : 0);
+  const perLap = (e) => { const w = e.faster + e.slower; return w > 0 ? Math.abs(e.net) / w : 0; };
+  const evText = (e) => (perLap(e) >= 0.03 ? ' (about ' + perLap(e).toFixed(2) + ' s a lap, ' : ' (') + (e.n === 1 ? '1 run' : e.n + ' runs')
+    + ((e.trials || []).some((t) => t.shared) ? ', made with other changes' : '') + ')';
+  function lapSays(ev, role, axle, dir, track) {
+    if (!ev) return null;
+    const own = evAt(ev.get(blockKey(role, axle, dir)), track), opp = evAt(ev.get(blockKey(role, axle, dir === '+' ? '-' : '+')), track);
+    const here = TRACK_BOUND[role] ? ' at this track' : '';
+    if (paid(opp) >= LAP_LEAN && paid(own) < LAP_LEAN) return { against: true, hold: paid(opp) >= LAP_HOLD, text: 'the opposite change (' + opp.title.toLowerCase() + ') was followed by faster laps on this car' + here + evText(opp) };
+    if (lost(own) >= LAP_LEAN && lost(opp) < LAP_LEAN) return { against: true, hold: lost(own) >= LAP_HOLD, text: 'was followed by slower laps on this car' + here + evText(own) };
+    if (paid(own) >= LAP_LEAN && paid(opp) < LAP_LEAN) return { proven: 'Followed by faster laps on this car' + here + evText(own) + '.', own, strong: paid(own) >= LAP_HOLD };
+    return null;
+  }
+  /* A gear stack or final drive named by a word has two ends: "Short" cannot be made shorter. */
+  const gearEnd = (params, dir) => params.length > 0 && params.every((p) => { const v = String(p.raw).toLowerCase(); return dir === '-' ? /\bshort/.test(v) : /\b(tall|long)/.test(v); });
+
   function applyHistory(s, outcomes) {
     const all = outcomes && outcomes.get(s.blockKey);
     // The record for this particular problem when there is one, otherwise the change's record overall.
@@ -532,7 +612,9 @@
 
   /* How much a problem has grown since the session before a run of changes began. */
   function grownSince(f, then, analysis) {
-    if (!then) return null;
+    // No record of what was measured then (a run with no timed lap), or one made before the measures changed:
+    // nothing can be said to have appeared or grown.
+    if (!then || !(then.findings || then.tendencies) || (STA.learning && then.v != null && then.v !== STA.learning.SNAPSHOT_V)) return null;
     const pct = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100)) + '%';
     if (f.kind === 'understeer') {
       const band = f.band && f.band !== 'all' ? f.band : 'all';
@@ -598,9 +680,10 @@
     const violations = fixViolations(setup, suggestions, byKey);
 
     const outs = (opts && opts.outcomes) || null, learned = (opts && opts.learned) || null;
-    const st = stateOf(analysis), trail = (opts && opts.trail) || null;
+    const st = stateOf(analysis), trail = (opts && opts.trail) || null, lapEv = (opts && opts.lapEvidence) || null;
     // Handling findings first; the wing-level question last, so a handling need for the wing wins.
     const wing = paceFinding(analysis, setup, outs, opts && opts.pace);
+    const weigh = (f) => (STA.cost ? STA.cost.weightOf(f) : f.severity);
     for (const f of analysis.findings.concat(wing ? [wing] : [])) {
       const tk = STA.learning ? STA.learning.targetKey(f) : null;
       // What this car has taught the app comes before the general rules.
@@ -641,13 +724,32 @@
           const r = resolve(setup, opt.role, axle, opt.dir, blocked);
           if (!r.params.length) { unavailable.push(r.why); if (r.contested) contestedHere.push(r.why); if (!failedWhy) failedWhy = r.why; continue; }
           const key = opt.role + '|' + (axle || '');
+          // The lap times on record for this car come before any rule, a take-back included.
+          const says = f.option ? null : lapSays(lapEv, opt.role, axle, opt.dir, opts && opts.track);
+          // Left out only for a balance trade that is not measured to cost time and that the driver did not feel.
+          const mayHold = tradable && !(f.cost && f.cost.verdict === 'costs') && !f.felt && !f.agreed;
+          const streak = f.option ? null : againstStreak(trail, key, opt.dir);
+          if (streak && streak.hold && mayHold) {
+            const title = titleFor(opt.role, opt.dir, axle);
+            if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: streak.text, lap: true, streak: true });
+            if (!failedWhy) failedWhy = title + ' (' + streak.text + ')';
+            continue;
+          }
+          if (says && says.hold && mayHold) {
+            const title = titleFor(opt.role, opt.dir, axle);
+            if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: says.text, lap: true });
+            if (!failedWhy) failedWhy = title + ' (' + says.text + ')';
+            continue;
+          }
           // Left out when it would make another part of the corner worse, or has been repeated without effect.
           // Taking an earlier change back, and the wing-level experiment, are judged on their own terms.
           // Only balance and traction changes are held back this way: a floor that hits the ground or a
           // locking wheel still has to be dealt with, so there the side effect is shown with the change.
           const hm = opt.undo || f.option ? null : harmOf(opt.role, axle, opt.dir, tradable ? f : null, st);
-          if (tradable && !opt.undo && !f.option) {
-            const why = hm ? hm.text : repeatOf(trail, key, opt.dir, f);
+          // The floor still has to be dealt with, so no side effect holds a change for it; but a third step of one that
+          // two steps have not moved is not offered (a Super Formula was raised four times with the reading unchanged).
+          if ((tradable || f.kind === 'bottoming') && !opt.undo && !f.option) {
+            const why = hm && tradable ? hm.text : repeatOf(trail, key, opt.dir, f);
             if (why) {
               const title = titleFor(opt.role, opt.dir, axle);
               if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why, repeat: !hm });
@@ -663,8 +765,9 @@
             if (existing.dir === opt.dir) {
               // The same problem measured another way (see `group` in handling.js) adds a reason, not weight.
               const sameProblem = f.group && existing.groups.indexOf(f.group) >= 0;
-              existing.reasons.push(f.title); existing.findingIds.push(f.id); if (!sameProblem) existing.score += f.severity * 0.5;
+              existing.reasons.push(f.title); existing.findingIds.push(f.id); if (!sameProblem) existing.score += weigh(f) * 0.5;
               if (f.group && !sameProblem) existing.groups.push(f.group);
+              if (says && says.against && !existing.lapAgainst) existing.lapAgainst = says.text;
               standIn(existing); taken++; break;
             }
             if (existing.fix) continue; // moving it back inside the limit is not optional
@@ -681,8 +784,18 @@
             amount: change.cappedAt != null ? '' : change.by, targetKey: tk, learned: opt.learned || 0, bigger, paramIds: r.params.map((p) => p.id), current: SU().describe(r.params), change,
             effect: opt.effect, cost: opt.cost, reasons: [f.title], findingIds: [f.id], groups: f.group ? [f.group] : [], primary: taken === 0,
             confidence: feet && f.confidence === 'high' ? 'medium' : f.confidence, undo: !!opt.undo, sideEffect: hm && !tradable ? hm.text : null,
-            insteadOf: opt === tries[0] ? null : failedWhy, score: f.severity * (taken === 0 ? 1 : 0.6),
+            insteadOf: opt === tries[0] ? null : failedWhy, score: weigh(f) * (taken === 0 ? 1 : 0.6),
           };
+          // The run in front of the driver outranks an older record: no "it paid before" on a change that turns round
+          // what they have just been doing with quicker laps.
+          if (opt.role === 'brakeBias' && analysis.wheels) {
+            const share = opt.dir === '+' ? analysis.wheels.frontInside : analysis.wheels.rearInside;
+            if (share >= 0.05) s.sideEffect = (s.sideEffect ? s.sideEffect + '; ' : '') + 'the inside ' + (opt.dir === '+' ? 'front' : 'rear') + ' wheel already slows or stops for ' + Math.round(share * 100) + '% of hard braking while turning in, and this puts more braking on it';
+          }
+          if (says && says.proven && !streak) { s.lapProven = says.proven; s.score *= 1.3; }
+          // Offered because the problem is measured or felt, but the lap record leans the other way: said, and not ticked.
+          if (says && says.against) { s.lapAgainst = says.text; s.score *= 0.6; }
+          else if (streak) { s.lapAgainst = streak.text; s.lapInside = !streak.hold; s.score *= 0.6; }
           standIn(s);
           byKey.set(key, s); suggestions.push(s); taken++;
           break;
@@ -694,6 +807,30 @@
       if (!taken && (contestedHere.length || heldHere.length)) exhausted.push({ finding: f.title, contested: Array.from(new Set(contestedHere)), held: heldHere.length > 0,
         tips: (DRIVE[f.cause] && f.kind === 'oversteer' ? DRIVE[f.cause] : []).concat(STA.technique ? STA.technique.forFinding(f) : []).slice(0, 3) });
     }
+    /* One more step of what was followed by faster laps. Only when the record is strong (see LAP_HOLD), nothing above
+       already moves that setting, no problem found on these laps is answered by the opposite change, it would not make
+       another part of the corner worse, the setting has room, and it has not been stepped three times in a row. */
+    const wanted = new Set();
+    for (const f of analysis.findings || []) for (const o0 of ruleFor(f)) wanted.add(blockKey(o0.role, o0.axle === '@' ? f.axle : o0.axle, o0.dir));
+    if (lapEv) for (const e0 of lapEv.values()) {
+      if (!ROLE[e0.role]) continue;
+      const says = lapSays(lapEv, e0.role, e0.axle, e0.dir, opts && opts.track), e = says && says.own;
+      if (!e || !says.strong) continue;
+      const key = e.role + '|' + (e.axle || ''), tr = trail && trail.get(key);
+      if (byKey.has(key) || (tr && tr.dir === e.dir && tr.n >= 3) || (againstStreak(trail, key, e.dir) || {}).hold) continue;
+      if (wanted.has(blockKey(e.role, e.axle, e.dir === '+' ? '-' : '+')) || harmOf(e.role, e.axle, e.dir, null, st)) continue;
+      const r = resolve(setup, e.role, e.axle, e.dir, blocked);
+      if (!r.params.length) continue;
+      const change = buildChange(e.role, e.dir, r.params, 1);
+      const s = {
+        key, blockKey: blockKey(e.role, e.axle, e.dir), role: e.role, axle: e.axle, dir: e.dir, title: change.cappedAt != null ? change.text : titleFor(e.role, e.dir, e.axle),
+        amount: change.cappedAt != null ? '' : change.by, targetKey: 'pace', learned: 0, bigger: false, paramIds: r.params.map((p) => p.id), current: SU().describe(r.params), change,
+        effect: 'One more step of a change your lap times have rewarded. Taken from your runs, not from a rule: you also get quicker with laps, so treat it as an experiment.', cost: 'Stop when a step is no longer followed by faster laps.',
+        reasons: ['Lap time on this car'], findingIds: [], groups: [], primary: false, fromLaps: true, lapProven: says.proven,
+        confidence: e.trials.every((t) => !t.shared) && e.n >= 2 ? 'medium' : 'low', undo: false, sideEffect: null, insteadOf: null, score: 0.3 + Math.min(0.4, perLap(e)),
+      };
+      byKey.set(key, s); suggestions.push(s);
+    }
     // The wing-level entry is already built from the lap times on record, so its history is not counted twice.
     for (const s of suggestions) if (!s.fix && !(s.findingIds.length === 1 && s.findingIds[0] === 'pace-wing')) applyHistory(s, opts && opts.outcomes);
     // The driver's own ideas, checked and ranked with the app's.
@@ -704,9 +841,18 @@
     for (const s of suggestions) if (!s.fix && s.findingIds.length && s.findingIds.every((id) => waits.has(id))) s.rearFirst = true;
     // A change that works against something the driver felt goes below the ones that do not.
     for (const s of suggestions) if (s.againstFelt && !s.yours && !s.fix) { s.primary = false; s.score *= 0.5; }
-    const tier = (s) => (s.fix ? 3 : s.demoted ? 0 : s.rearFirst ? 0.5 : s.primary ? 2 : 1);
+    // Cures for something not shown to cost time (cost.js) stay available but go last and are not first choices.
+    const doubted = new Set(analysis.findings.filter((f) => f.cost && f.cost.verdict === 'quicker' && !f.felt && !f.agreed).map((f) => f.id));
+    for (const s of suggestions) if (!s.fix && !s.yours && s.findingIds.length && s.findingIds.every((id) => doubted.has(id))) { s.doubt = true; s.primary = false; }
+    const tier = (s) => (s.fix ? 3 : s.demoted ? 0 : s.doubt ? 0.25 : s.rearFirst ? 0.5 : s.primary ? 2 : 1);
     suggestions.sort((a, b) => tier(b) - tier(a) || b.score - a.score);
     suggestions.forEach((s, i) => { s.rank = i + 1; });
+    // Which part of the run each change is for (stint.js marks the findings).
+    const whenOf = new Map((analysis.findings || []).map((f) => [f.id, f.when || 'both']));
+    for (const s of suggestions) {
+      const w = new Set(s.findingIds.map((id) => { const x = whenOf.get(id); return x === 'start' || x === 'end' ? x : 'both'; }));
+      s.when = w.size === 1 ? Array.from(w)[0] : 'both';
+    }
     // A change left out for one problem but offered for another, or put in as the driver's own idea, is not "left out".
     const offered = new Set(suggestions.map((s) => s.blockKey + '|' + s.title).concat(suggestions.map((s) => titleFor(s.role, s.dir, s.axle))));
     for (const h of held) h.items = h.items.filter((i) => !offered.has(i.title));
@@ -820,5 +966,5 @@
     return SU().refresh(c);
   }
 
-  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey };
+  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey, lapSays, againstStreak, TRACK_BOUND, LAP_HOLD, LAP_LEAN };
 })(typeof window !== 'undefined' ? window : globalThis);

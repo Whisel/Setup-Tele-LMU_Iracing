@@ -18,7 +18,9 @@
   const IBT_WANT = ['SessionTime', 'Lap', 'LapDist', 'LapDistPct', 'LapLastLapTime', 'LapCurrentLapTime', 'Speed', 'Throttle',
     'Brake', 'ThrottleRaw', 'Clutch', 'SteeringWheelAngle', 'Gear', 'RPM', 'LatAccel', 'LongAccel', 'VertAccel', 'YawRate', 'YawNorth', 'VelocityX', 'VelocityY',
     'Lat', 'Lon', 'Alt', 'OnPitRoad', 'IsOnTrack', 'FuelLevel', 'BrakeABSactive', 'CFSRrideHeight', 'TrackTempCrew', 'AirTemp',
-    'dcBrakeBias', 'dcTractionControl', 'dcABS'];
+    'dcBrakeBias', 'dcTractionControl', 'dcABS',
+    // weather (js/model/weather.js); TrackTemp is the deprecated name of TrackTempCrew, read only when that is missing
+    'TrackTemp', 'TrackWetness', 'Precipitation', 'WeatherDeclaredWet', 'Skies', 'RelativeHumidity', 'WindVel'];
   for (const w of ['LF', 'RF', 'LR', 'RR']) {
     for (const s of ['speed', 'pressure', 'tempL', 'tempM', 'tempR', 'tempCL', 'tempCM', 'tempCR', 'rideHeight', 'shockDefl', 'wearL', 'wearM', 'wearR']) IBT_WANT.push(w + s);
   }
@@ -71,6 +73,18 @@
       for (let i = 1; i < n; i++) { const k = key(i); if (k !== last) { last = k; tyreReadings.push({ i, rows: at(i) }); } }
     }
 
+    /* Tyre wear, which iRacing also only updates in the pits or on a reset: one entry each time it
+       changes, as the share of tread left (1 = new) per wheel (FL, FR, RL, RR), averaged over the three
+       points across the tread. */
+    const wearReadings = [];
+    if (['LF', 'RF', 'LR', 'RR'].every((w) => v(w + 'wearL') && v(w + 'wearM') && v(w + 'wearR'))) {
+      const cw = ['LF', 'RF', 'LR', 'RR'].map((w) => ['L', 'M', 'R'].map((x) => v(w + 'wear' + x)));
+      const at = (i) => cw.map((a) => (a[0][i] + a[1][i] + a[2][i]) / 3);
+      const key = (i) => cw.map((a) => a[0][i] + ',' + a[1][i] + ',' + a[2][i]).join('|');
+      let last = key(0); wearReadings.push({ i: 0, left: at(0) });
+      for (let i = 1; i < n; i++) { const k = key(i); if (k !== last) { last = k; wearReadings.push({ i, left: at(i) }); } }
+    }
+
     const ch = {
       t, speed: f32(v('Speed')), throttle: f32(v('Throttle')), throttleRaw: f32(v('ThrottleRaw')), brake: f32(v('Brake')), clutch: f32(v('Clutch')),
       steer: scale(v('SteeringWheelAngle'), 180 / Math.PI), gear: f32(v('Gear')), rpm: f32(v('RPM')),
@@ -87,12 +101,22 @@
     const distU = new Float64Array(n), breaks = [], marks = [];
     let offset = 0;
     const lastLap = v('LapLastLapTime');
+    /* A reset to the pits shows as the lap number dropping (9 → 0) and coming back to the same number
+       a moment later, with the lap distance jumping. Neither step is a start/finish crossing. */
+    let resetFrom = null;
     for (let i = 0; i < n; i++) {
       if (i > 0 && ld) {
         const dt = t[i] - t[i - 1] > 0 ? t[i] - t[i - 1] : 1 / hz;
         const expect = spd[i] * dt, step = ld[i] - ld[i - 1];
-        const lapUp = lapNo && lapNo[i] > lapNo[i - 1];
-        if (lapUp || step < -200) {
+        const lapDown = lapNo && lapNo[i] < lapNo[i - 1], back = lapNo && resetFrom != null && lapNo[i] > lapNo[i - 1] && lapNo[i] === resetFrom;
+        if (lapDown) resetFrom = lapNo[i - 1];
+        const lapUp = lapNo && lapNo[i] > lapNo[i - 1] && !back;
+        if (lapDown || back) {
+          offset += ld[i - 1] + expect - ld[i];
+          if (!breaks.length || breaks[breaks.length - 1] < i - hz) breaks.push(i);
+          if (back) resetFrom = null;
+        } else if (lapUp || step < -200) {
+          resetFrom = null;
           // Start/finish crossing: keep distance continuous across the reset.
           offset += ld[i - 1] + expect - ld[i];
           const frac = expect > 1e-6 ? U.clamp(1 - ld[i] / expect, 0, 1) : 1;
@@ -125,7 +149,7 @@
       trackConfig: wk.TrackConfigName && wk.TrackConfigName !== 'N/A' ? wk.TrackConfigName : '',
       car: drv.CarScreenName || drv.CarPath || 'Unknown car', carClass: drv.CarClassShortName || '', driver: drv.UserName || '',
       sessionType: sessType, recordedAt: ibt.header.startDate ? ibt.header.startDate * 1000 : (file && file.lastModified) || Date.now(),
-      trackLenHint: trackLen, maxRpm: parseFloat(di.DriverCarRedLine) || null, steerUnit: 'deg',
+      trackLenHint: trackLen, maxRpm: parseFloat(di.DriverCarRedLine) || null, shiftRpm: parseFloat(di.DriverCarSLShiftRPM) || null, gears: parseInt(di.DriverCarGearNumForward, 10) || null, steerUnit: 'deg',
       setupName: di.DriverSetupName || '', airTemp: wk.TrackAirTemp || '', trackTemp: wk.TrackSurfaceTemp || '',
       tyreLive: surfLive,
       tyreNote: surfLive ? 'Tyre surface temperatures, which iRacing records all the way round the lap. Pressures and wear only refresh in the pits.'
@@ -134,7 +158,10 @@
     const setup = info.CarSetup ? STA.setup.fromIracing(info.CarSetup, {
       car: meta.car, carClass: meta.carClass, track: trackName(meta), name: cleanSetupName(meta.setupName) || runName(meta.recordedAt),
     }) : null;
-    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
+    // Weather readings, turned into meta.weather once the timed laps are known (finalize), then dropped.
+    const wx = { sim: 'iracing', wk, ch: { air: v('AirTemp'), track: v('TrackTempCrew') || v('TrackTemp'), wetness: v('TrackWetness'), rain: v('Precipitation'),
+      declared: v('WeatherDeclaredWet'), skies: v('Skies'), wind: v('WindVel'), humidity: v('RelativeHumidity') } };
+    return finalize({ meta, hz, n, ch, marks, breaks, setup, tyreReadings, wearReadings, wx, warnings: setup ? [] : ['This recording holds no setup, so the Setup advice tab is hidden for it.'] });
   }
 
   /* Name for a setup that only exists inside a telemetry file. */
@@ -224,7 +251,7 @@
       car: mt.CarName || 'Unknown car', carClass: mt.CarClass || '', driver: mt.DriverName || '', sessionType: mt.SessionType || '',
       recordedAt: Date.parse(String(mt.RecordingTime || '').replace(/_/g, ':')) || (file && file.lastModified) || Date.now(),
       trackLenHint: null, maxRpm: maxRpmEv && maxRpmEv.v.length ? maxRpmEv.v[maxRpmEv.v.length - 1] : null, steerUnit: '% lock',
-      setupName: '', weather: mt.WeatherConditions || '', live: !!mt.Live,
+      setupName: '', weather: null, live: !!mt.Live, // weather: set in finalize (the game's WeatherConditions text is weather.skies)
     };
     let setup = null;
     if (mt.CarSetup) {
@@ -235,7 +262,12 @@
     const warnings = (lmu.warnings || []).slice();
     if (mt.CarSetup && !setup) warnings.push('The setup stored in this recording could not be read, so the Setup advice tab is hidden for it.');
     if (!mt.CarSetup && !mt.Live) warnings.push('This recording holds no setup, so the Setup advice tab is hidden for it.');
-    return finalize({ meta, hz, n, ch, marks, breaks, setup, warnings, lmuSmoothGps: !mt.Live });
+    // Weather readings, turned into meta.weather once the timed laps are known (finalize), then dropped.
+    // Wetness is logged on change: carried forward between events, no reading before the first.
+    const wetEv = lmu.events['Minimum Path Wetness'];
+    const wx = { sim: 'lmu', meta: mt, ch: { air: c('Ambient Temperature'), track: c('Track Temperature'), wind: c('Wind Speed'),
+      wetness: wetEv && wetEv.ts.length ? U.stepEvents(wetEv.ts, wetEv.v, t, NaN) : null } };
+    return finalize({ meta, hz, n, ch, marks, breaks, setup, warnings, wx, lmuSmoothGps: !mt.Live });
   }
 
   /* ---------- shared processing ---------- */
@@ -321,6 +353,11 @@
     if (ch.velY) { const quick = (a) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = ch.speed[i] > 20 ? a[i] : NaN; return o; }; if (U.corr(quick(ch.velY), quick(ch.latG)) > 0) flip(ch.velY); }
 
     buildLaps(s);
+    if (s.wx && STA.weather) {
+      const [i0, i1] = STA.weather.windowOf(s.laps, n);
+      s.meta.weather = s.wx.sim === 'iracing' ? STA.weather.fromIracing(s.wx.ch, s.wx.wk, i0, i1) : STA.weather.fromLmu(s.wx.ch, s.wx.meta, i0, i1);
+    }
+    delete s.wx;
     summarise(s);
     return s;
   }
@@ -336,8 +373,13 @@
     // Track length = typical distance between two crossings.
     const lens = [];
     for (let k = 1; k < marks.length; k++) lens.push(marks[k].d - marks[k - 1].d);
-    let L = lens.length ? U.median(lens) : null;
-    if (!L || !(L > 100)) L = s.meta.trackLenHint || (U.minMax(ch.distU)[1] - U.minMax(ch.distU)[0]) || 1000;
+    // When the file states the track length, only gaps close to it are laps: a tow or a reset to the pits puts a
+    // crossing in the middle of one, and the median of [half a lap, a lap] is neither. (A 13.6 km Le Mans lap the
+    // sim had timed was thrown out that way: the two gaps were 6927 m and 13554 m.)
+    const hint = s.meta.trackLenHint > 100 ? s.meta.trackLenHint : null;
+    const usable = hint ? lens.filter((x) => Math.abs(x - hint) <= Math.max(30, 0.02 * hint)) : lens;
+    let L = usable.length ? U.median(usable) : hint;
+    if (!L || !(L > 100)) L = (U.minMax(ch.distU)[1] - U.minMax(ch.distU)[0]) || 1000;
     s.trackLen = L;
 
     spans.forEach((sp, k) => {
@@ -539,6 +581,7 @@
       id: s.id, sim: s.meta.sim, car: s.meta.car, carClass: s.meta.carClass, track: s.trackName, fileName: s.meta.fileName,
       recordedAt: s.meta.recordedAt, laps: s.laps.filter((l) => l.complete).length, timedLaps: timed.length,
       bestLap: s.bestLap ? s.bestLap.time : null, setupId: s.setup ? s.setup.id : null, profile: s.profile, sessionType: s.meta.sessionType,
+      weather: s.meta.weather || null,
     };
   }
 

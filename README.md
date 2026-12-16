@@ -175,13 +175,46 @@ Good to know:
 If the tab you were on is no longer there, the app moves to Lap comparison, or to the
 Library when no session is open.
 
-## Sessions in recorded order
+## Sessions: a stack, grouped by weather
 
-Loaded sessions are listed in the order they were driven, earliest first, whatever order
-the files were added in. They are grouped under the day, and each card leads with the
-time the recording started (in your computer's time zone), followed by the track, car,
-file, setup name and best lap. The same time appears on each overlaid lap and in "Did the
-last change work?", so it is clear which run is which.
+With two or more sessions loaded, the sidebar shows one button, "Sessions · 5", with the
+active session's card on top of a stack. Press the button and every session is listed,
+grouped under its weather ("Dry (4)", "Wet (1)"), in the order they were driven inside each
+group. Choosing a session makes it active and closes the list; Escape closes it too. Each
+card leads with the date and the time the recording started (in your computer's time zone),
+then the track, car, weather, file, setup name and best lap.
+
+## Weather
+
+Every session carries a weather record, read from the recording:
+
+| | iRacing (`.ibt`) | Le Mans Ultimate (`.duckdb`) | The app's LMU recorder (`.lmulaps`) |
+| :- | :- | :- | :- |
+| Air temperature | yes, through the run | yes, through the run | one figure for the run |
+| Track surface temperature | yes, through the run | yes, through the run | one figure for the run |
+| How wet the track is | yes (`TrackWetness`) | yes (`Minimum Path Wetness`) | not recorded |
+| Rain | yes (`Precipitation`, "declared wet") | no | not recorded |
+| Sky, wind, humidity | yes | sky and wind | no |
+
+Readings are taken from the start of the first timed lap to the end of the last. The label
+comes from how wet the track was at the start, at the end and in between:
+
+| Start | End | Label |
+| :- | :- | :- |
+| dry | dry, never wet in between | Dry |
+| wet | wet | Wet |
+| wet | dry | Wet to dry |
+| dry | wet | Dry to wet |
+| dry | dry, wet at some point | Mixed |
+| no wetness reading | | Not recorded (LMU), or Dry when iRacing shows no rain and the track was not declared wet |
+
+"Wet" starts at iRacing's "very lightly wet"; "mostly dry" counts as dry. The label is never
+guessed from cloud cover or temperature. A card shows it with the temperatures:
+`Dry · air 21 °C · track 36 °C`, and the Setup advice tab repeats it beside the run.
+
+**A wet run and a dry run are not compared for lap time.** The lap record, "you are quicker
+than before you moved it" and "Did the last change work?" only use runs in the same kind of
+weather; when the run before was in different weather the tab says so and gives no verdict.
 
 ## Overlaying laps
 
@@ -279,7 +312,11 @@ setup that was on the car.
   fast-corner problem is usually aerodynamic.
 - **Other checks**, used when the file has the channel: wheel speeds (locking, wheelspin),
   traction-control activity, throttle lifts on exit, tyre temperature spread across the
-  tread, ride height, brake temperatures, and time on the rev limiter in top gear.
+  tread, ride height, brake temperatures, and the gearing (see "Gearing").
+- **A locked wheel is a brake-balance matter only when the axle locks.** Both wheels of an
+  axle slowing, or one in a straight line, counts as locking. One wheel slowing while the
+  car is turning in is the inside, unloaded wheel: it is reported as a note and does not
+  ask for a brake-bias change.
 - **Suggestions** are ordered most useful first. Where the sim stores a setting as a step
   number (most LMU settings), the app tells you how many steps to move rather than
   inventing a value.
@@ -364,7 +401,7 @@ drive at once.
 
 - The finding says so: "It starts on the throttle: 100% of it is with the throttle on. A
   slide typically begins at 75% throttle with 21% of the corner's steering still on."
-- **Start with the driving** is shown above the changes, with what to do from the seat.
+- **Or change the driving** is shown under the changes, with what to do from the seat.
 - The changes offered for it are the ones that act only under power: traction control,
   rear slow bump damping, rear toe-in, the power side of the differential, rear camber
   and pressure. The rear bar and springs come last in that list.
@@ -417,6 +454,55 @@ left out for the reason above. In the test suite a simulated driver who always g
 throttle too early follows the ticked changes run after run: the front bar is softened
 twice (the push mid-corner goes from 63% to nothing), traction control raised twice, rear
 toe once, and on the fourth run the app stops changing the car.
+
+## Fuel, tyre wear, and race or qualifying
+
+The Setup advice tab asks what the setup is for:
+
+- **A race run** draws the advice from clean laps across the whole run (up to 12, spread
+  from the first to the last), and checks every change against both ends of the run: a
+  change that cures a push on a full tank but loosens the rear on the last laps is left
+  out, with the reason.
+- **Qualifying** draws it from your fastest laps, as before. Problems that only show on a
+  full tank are marked and count half.
+
+A recording with at least eight clean laps over which the fuel drops by a quarter or more
+starts on *A race run*; anything shorter starts on *Qualifying* (and *A race run* is greyed
+out, with the reason). Your choice is kept per car.
+
+**Fuel and tyre wear** (a panel on the same tab) shows:
+
+- fuel used per lap, and how many laps the fuel in the setup lasts;
+- tyre wear per lap for each tyre and which axle wears faster. Le Mans Ultimate records
+  wear all the time; iRacing only when the car stops in its pit box, so it needs a stop
+  after the run;
+- the start of the run against the end: balance in each part of the corner and speed
+  band, how often the rear slides, peak grip, ride height in the car's lowest moments (the
+  height it is under for 0.5% of the lap, not one sample) and average lap time.
+
+Tyre age is counted from the last time fresh tyres went on (the tread left goes back up),
+not from the last pass through the pit lane. Where a recording cannot tell, each run is
+taken to start on fresh tyres. A finding is tied to one end of the run only when what it
+measures really differs between the ends, not when it crosses its threshold by a hair.
+
+Within one run the fuel burns off while the tyres wear, so a recording cannot say how much
+of a change comes from each. The panel says so, and labels the two groups "start of the
+run" and "end of the run". Where the tyres are the same age in both (separate runs on
+different fuel loads), it labels them "full tank" and "light tank" instead. If one axle
+wears much faster and its end of the car gives up as the run goes on, it says the two fit.
+
+Findings and changes that only show at one end of the run carry a tag ("For late in the
+run (light tank, older tyres)"). When those are brake bias or traction control, the panel
+suggests changing them from the cockpit during the run instead of in the garage. When the
+car rides lower on a full tank, it reminds you to set ride heights for the heaviest fuel
+you will run.
+
+On the real recordings: the BMW M Hybrid V8 at Sebring goes from +52% mid-corner push at
+the start of a 14-lap run to −39% on slow-corner exits at the end, with rear sliding rising
+in every part of the corner; the race advice leaves out every change that would loosen the
+rear and tags the brake-bias change as for late in the run. The F4 at Tsukuba (pit wear
+readings) wears its left tyres faster than its right ones. The LMU file has the live wear
+(fronts 1.4 times as fast as the rears) but only four clean laps, too few to compare.
 
 ## Car limits
 
@@ -507,7 +593,7 @@ The goal is a faster lap, so that is what every change is measured against.
   earlier run, or you say otherwise, taking wing off is read as "top speed and time on
   the straights" and judged on the trade: what the straights gained against what the
   fast corners and braking lost.
-- **The wing level gets its own entry in "Changes to make".** Every wing level run at this
+- **The wing level gets its own entry under "Do next".** Every wing level run at this
   track is kept with its lap time against the others. On a slower level it offers the step
   back toward the fastest one ("Wing 3 was 0.47 s a lap faster than 1 here"). On the
   fastest level it offers one more step the same way only while the other side is
@@ -602,13 +688,36 @@ why you changed something if the rules explain it or you noted it as your idea.
 
 ## How the advice is laid out
 
-The Setup advice tab leads with the changes. Each one is two lines: what to change and
-by how much, then the current value, the problem it fixes and what it costs. Anything
-else is a click away: "How it works" under a change, "Not offered" for routes the car
-cannot take, "Balance by corner phase and speed" under the findings, and the car's
-limits at the bottom. "Did the last change work?" only appears when there is an earlier
-session with the same car and track to compare with. The Driving technique tab follows
-the same pattern: a headline number, one thing to try, and the corners it applies to.
+Both advice tabs follow ten rules for writing that a person can act on, taken from the
+[i-have-adhd](https://github.com/ayghri/i-have-adhd) skill: lead with the next action, number
+the steps, end on one next action, keep tangents a click away, say where things stand, give
+times in figures, make a gain visible, state a problem as its cause and its fix, cap what is
+shown first, and no preamble.
+
+**Setup advice**, top to bottom:
+
+1. One strip: race or qualifying, which run this is at the track, best and typical lap, the
+   weather, and what the last change did in one sentence ("Quicker than the run before:
+   typical lap 0.31 s down", or "Same pace as the run before", with what you changed).
+2. **Do next**: at most three numbered changes. Each leads with the action, written as the
+   setting and its new value where that can be worked out (`Brake bias: 57.0% → 57.5%`),
+   then one line for what it fixes and at most one caveat. "More" under a change holds how it
+   works, what it costs, every other note, and "Contest this change". Further changes sit
+   under "More changes (n)".
+3. One closing line: save the ticked changes, drive 3 to 5 laps (with the minutes that takes
+   at your pace), load the run.
+4. **Or change the driving**: at most two things to do from the seat.
+5. Everything else in closed sections that say what is inside and how many: "Not offered, and
+   why" (left out on purpose, no setup route left, contested, marked not possible), "What the
+   telemetry shows", "Did the last change work? Full detail", what the app has learned, fuel
+   and tyre wear, the car's limits, and how the result was worked out. "What you felt, and
+   what you want to try" opens from one line: "Felt something different, or want to try a
+   change of your own?"
+
+**Driving technique** has the same shape: the laps compared and your best sections, "On the
+next lap" with at most three things to try, each leading with the action and what it is worth
+in seconds, one closing line, then "Driving around the car", "Tyre temperatures" and "How these
+are measured" closed. Nothing shown before the change was removed; it is one click away.
 
 Each finding carries a confidence level:
 
@@ -668,10 +777,24 @@ The two sims record tyre temperatures differently, so the colours mean different
 
 **On the Driving technique tab**, the *Tyre temperatures* panel has:
 
-- **The working window for the car.** 80–100 °C is a general guide (published windows run
-  from about 80–90 °C for GT3 to 85–105 °C for other iRacing cars). Set the real one per car;
-  in LMU the pit menu shows the ideal temperature for each compound. The window you set is
-  kept with the car's limits and goes into the export.
+- **The working window for the car.** The app uses, in this order: the window you set for
+  the car, a published window for the car or class, and a general guide of 80–100 °C. The
+  panel says which one is in use. The window you set is kept with the car's limits and goes
+  into the export; in LMU the pit menu shows the ideal temperature for each compound.
+
+  Published windows were searched for in December 2026, for every class in both sims:
+
+  | Sim | Car or class | Default | Why |
+  | :- | :- | :- | :- |
+  | LMU | LMP3 | 85–95 °C | [Studio 397's LMP3 Quick Setup Guide](https://lemansultimate.com/?p=3955) (22 December 2025) gives this window for the Ligier and the Ginetta. It does not name a compound or say which temperature it means. |
+  | LMU | Hypercar, LMP2, LMGT3, GTE | 80–100 °C, general guide | No published figure found. The game holds an optimal temperature for the fitted tyre in its shared memory (`mOptimalTemp`, with the compound, in the wheel data the recorder already reads); recording it would give the exact figure per car and compound. Not built: it is a recorder change that cannot be tested here. |
+  | iRacing | GT3 | 80–100 °C, general guide | Coaching sites give 80–90 °C ([Coach Dave Academy](https://coachdaveacademy.com/tutorials/understanding-tire-pressures-in-iracing/), last updated April 2025) and 85–105 °C ([SimRacingCockpit](https://simracingcockpit.gg/the-science-of-tyre-warming-in-iracing-testing-shows-braking-beats-weaving/), October 2025). They disagree, and both are for readings on track, not the pit readings the app judges by. |
+  | iRacing | every other car | 80–100 °C, general guide | No published figure found. Nine iRacing manuals were opened (among them the Audi R8 GT3, Porsche 718 GT4, Super Formula Lights and SF23); none states a target temperature, only how to compare the readings with each other. |
+
+  For scale, the pit readings in the owner's own recordings: Ray FF1600 62–89 °C (median 74,
+  19 runs), Super Formula Lights 71–83 °C (median 76, 8 runs), SF23 65–104 °C (median 92,
+  18 runs), Aston Martin Valkyrie 88–94 °C (2 runs). These are what the tyres reached, not
+  what is optimal, and are not used as defaults.
 - **Against the window.** LMU: each tyre's average over the analysed laps and the share of
   the lap spent under, in and over the window. iRacing: the carcass readings taken in the
   pits after the run, per edge, against the window. Stop in your pit box after a run so
@@ -703,7 +826,145 @@ The camber and pressure checks (inner versus outer edge, middle versus edges) ar
 for carcass readings. For iRacing they now use the pit readings after the run instead of
 the last value in the file; with no pit reading they are left out rather than guessed.
 
+## Your lap times are weighed against the rules
+
+Three checks sit between a measured problem and a suggested change. Each exists because a
+general setup rule can be wrong for a particular car: a low-powered car with an open
+differential is quick when it is kept turning with a little slide, and "curing" that slide
+can make it slower.
+
+- **Does it cost time on these laps?** For every balance finding the app compares your own
+  clean laps corner by corner: is the corner slower on the laps where the car understeered
+  or slid more there? Fuel load is taken out first. The finding is then tagged:
+  *costs time* (ranked up), *no link to lap time* (ranked down), or *not shown to cost
+  time*, when the laps with more of it are the quicker ones. Cures for the last kind stay in
+  the list but go last, are not ticked, and say "only if it is hard to drive". The slide is
+  also protected less by the side-effect check, so it stops blocking changes elsewhere. If
+  you say you felt it under "What you felt", it is treated as a problem like any other. The
+  test needs six clean laps; with fewer the finding is ranked as before.
+- **Which way have you been going, and what did the stopwatch say?** At each track the app
+  follows every setting you move from run to run and compares this run with the run before
+  the move began (typical lap, fuel taken out).
+  - Quicker by more than your laps vary, and the run in which you made the move was not
+    itself a slower one: the setting is not turned round, by a rule or by "take that change
+    back". It appears under "Left out on purpose" with the figures ("you moved this the
+    other way, +0.5 mm → +0.0 mm, 2 steps, and your laps are quicker than before you did, by
+    0.99 s on a typical lap").
+  - Quicker, but by less than your laps vary: the suggestion stays, tagged "your own
+    direction", ranked down and not ticked.
+  - Not quicker: the rules stand, including a take-back.
+- **What followed each change you made, over all your runs?** Every change between two runs
+  of the same car is kept with what the lap time did next, whatever the change was for. A
+  change made alone counts one; made with one other, a half; with two others, a third. The
+  typical lap has to move by more than the usual lap-to-lap scatter, and a gain only counts
+  when it beats the best typical lap you had already set at that track (quicker than a poor
+  run before it is getting back to where you were, not a gain).
+  A loss likewise only counts when the run is slower than your usual pace there, not merely
+  slower than one very good run.
+  - Counts adding up to two or more, with a net gain: the **opposite** change is left out,
+    and one more step of the change is offered as an experiment, unless a problem found on
+    these laps asks for the opposite.
+  - The same for a change that was followed by slower laps: it is not offered again.
+  - One to two: the change is still offered, tagged "against your lap record" and not ticked.
+  - Less than one (a change made once among others) says nothing.
+  - The latest result counts most: once a step in one direction is followed by slower laps,
+    that direction no longer counts as having paid. When both directions paid (you were
+    still finding time), the record says nothing and the rules stand.
+  - Wing and gearing records count only at the track they were made at.
+- **What neither of those overrides.** A change is never left out on the lap record when the
+  problem it answers is measured to cost time on these laps, when you felt the problem, or
+  when it is not a balance trade (a floor hitting the ground still gets raised). It is then
+  offered with the record said beside it.
+- **Fuel between runs.** A lighter car is quicker whatever the setup. On the clean laps of
+  the real recordings a litre was worth 0.027% of the lap (Ligier P320) and 0.025% (FIA F4);
+  the BMW hybrid showed no slope. The app takes 0.03% per litre off the comparison in the
+  direction it acts: a run that was heavier and still quicker is a gain, and a lighter run
+  has to beat what the fuel alone would give.
+
+What to keep in mind: "followed by faster laps" is not proof the change caused it. You also
+get quicker as you learn a track, and the track itself changes. The same goes for "your
+quicker laps have more of it": the laps where you push harder are both quicker and looser.
+That is why neither removes a cure for something measured to cost time.
+
+## Gearing
+
+The rule: gear the car so top gear is near the top of its revs at the fastest point of the
+lap. A track without a long straight wants shorter gearing, a track with one wants longer.
+
+The Setup advice tab shows the reading under "Gearing": the speed, gear and revs at the
+fastest point, as a share of where you change up in the lower gears, and a table of each
+gear's share of the lap, revs at full throttle and top speed. Your own change-up point is
+used because the sims' figures are not reliable for this: iRacing's shift light comes on
+early and Le Mans Ultimate's "maximum revs" can be far above where the engine is used.
+
+| Reading | Suggestion |
+| :- | :- |
+| Top gear below the power band at the fastest point | Shorter final drive or ratios |
+| The car's highest gear is never used, and the gear below is not run out of revs | Shorter final drive or ratios |
+| Out of revs in the car's highest gear (2% past your change-up revs, or at the limiter) for more than 1.5% of the lap | Longer final drive or top gear |
+| Under 55% of your change-up revs at full throttle out of slow corners | Shorter low gear, or use the gear below |
+
+The power band is taken to start at 90% of your own change-up revs or, in iRacing, just under
+the revs at which the car's shift lights say to change, whichever is lower. The second matters
+on an engine that is revved well past its power peak between widely spaced gears: a Formula
+Ford is changed up at about 7000 rpm, its lights say 6000, and top gear at 6000 at the end of
+the straight is in the band.
+
+Out of revs in a gear that is not the car's highest is reported as a missed change, not as
+gearing. A gear stack already on "Short" is not asked to go shorter.
+
+A suggestion is only made when the setup in the recording has a final drive, gear ratios or a
+gear stack to change; otherwise the reading is shown and nothing is asked. A gearing change
+you make is learned from like any other when its direction can be read: a word ("Short",
+"Tall") or a ratio written as a decimal. Tooth counts and bare list positions are not
+guessed at.
+
 ## Known limits
+
+- **The wet weather labels have not met a wet recording.** All 73 of the owner's iRacing
+  files and the LMU reference file are dry, so Wet, Wet to dry, Dry to wet and Mixed are
+  tested on made-up channel data only. iRacing's wetness values above "dry" are taken from
+  its SDK, and whether LMU writes path wetness as 0–1 or 0–100 is not known from data (both
+  are accepted).
+- **The LMU recorder does not record rain or wetness**, so its runs are "Not recorded" with
+  one air and one track temperature. LMU's shared memory has both next to the temperatures
+  the recorder already reads; adding them is a change to `recorder/lmu-recorder.ps1` and to
+  the `.lmulaps` format that has to be made and tested where PowerShell is available.
+- **Temperatures are shown in °C only.**
+
+- **The lap-time rules lean on short runs.** On the owner's own recordings a run is four to
+  six timed laps and three to eight settings change between runs, so a single run cannot say
+  which change did what, and the lap-time cost test (six clean laps) rarely has enough to give
+  a verdict. That is why one run only tags a change and two are needed to leave one out.
+  Changing fewer things per run, or driving longer runs, gives the app more to go on.
+- **"Quicker than before you moved it" follows the driver.** A setting you moved while your
+  laps got quicker is not turned round, even though you would probably have got quicker anyway
+  while learning a track. The app sides with the stopwatch and your direction over a general
+  rule; it does not claim the change was the cause. It also leaves more findings with "no setup
+  route left" than before on the owner's FF1600 runs (39 against 30 over 22 runs).
+- **The lap-time cost test is run one session at a time.** See "A measurement that points at
+  the cause" under "What has been checked independently": pooled over a day it has something to
+  say, and the app does not pool yet.
+- **The gearing power band leans on the sim's shift-light figure.** The owner changes up 5–17%
+  above it on all five cars, so "just under the shift lights" is an assumption about where the
+  power is, not a measurement.
+- **Inside-wheel locking is split at fixed cornering loads** (0.3 g rear, 0.8 g front), chosen
+  from one car's data and an argument about load transfer under braking.
+- **Balance findings sit at the top of their scale for some drivers.** On the owner's cars the
+  rear-slide measure is at its maximum in most sessions (a rear sliding for a third of the time
+  near the limit), so it cannot rank one run against the next. The scale tops out at a quarter
+  of the time and has not been widened yet.
+- **Settings whose direction the app cannot read are counted, not judged**: an anti-roll bar
+  written as "P3" or "2-5", a count of clutch plates, a pair of ramp angles. They share the
+  credit for a run but the app learns nothing about them.
+- **"Not shown to cost time" is a statistical call, and can be wrong.** The independent
+  review found that with eight findings tested, pure noise gives at least one such call in
+  a quarter to a third of sessions at the first threshold tried; the threshold was raised and
+  the call no longer removes a cure. On the one real case (FIA F4, sliding out of slow
+  corners) the link weakens when corner minimum speed is held equal, so part of it is the
+  driver pushing harder on those laps.
+- **Lap records for everything except wing and gearing are pooled across tracks** for the
+  same car. A change that paid at one circuit counts at the next.
 
 - **The LMU lap recorder has not been run against the game.** It was built and tested
   without Le Mans Ultimate: the self-test and a made-up session played into a copy of
@@ -722,7 +983,10 @@ the last value in the file; with no pit reading they are left out rather than gu
   between the two was measured on one car (FIA F4 at Tsukuba, two runs with pit readings);
   the other two real files had no pit reading after driving. The relative map colours do
   not depend on that gap, but the warm-up in iRacing is "settled", not "in the window".
-- **Tyre windows** are a general guide until you set one per car. The hot-spot thresholds
+- **Tyre windows** are a general guide until you set one per car, except LMU's LMP3 class
+  (see "Tyre temperatures"). The class text LMU writes for LMP3 has not been seen in a
+  recording, so that default is matched on "LMP3", "P3" and the two car names, and has not
+  been checked on a real LMP3 run. The hot-spot thresholds
   (a corner 8 °C hotter than that tyre's typical corner, and at least 12 °C over its lap
   average) were set from three real iRacing files, not tuned per car.
 - **LMU car names.** LMU's telemetry names the entry (team and number), not the car model,
@@ -750,8 +1014,36 @@ the last value in the file; with no pit reading they are left out rather than gu
   throttle" (three quarters of the sliding with the throttle on) and for stopping (two
   steps of one setting, three steps in all) were set from three real iRacing recordings
   and a simulation; none of this has been checked on a run of your own sessions yet.
+- **A problem's cost in lap time is only measured for balance findings**, and only with six
+  clean laps or more. With few laps most findings come back "unknown" and are ranked by how
+  much they show, as before. On the three real recordings: mid-corner understeer costs time
+  on the P320, sliding on the way in costs time on the BMW, and sliding on the way out of
+  slow corners goes with quicker laps on the F4.
+- **The fuel allowance between runs is one figure for every car** (0.03% of the lap per
+  litre). Two of three real recordings support it and the third shows no fuel effect at all,
+  so it will be too small or too large for some cars.
+  Comparing runs that start on the same fuel is still the cleaner test.
+- **Rules that depend on the car** (ten of them, mostly dampers and the differential under
+  power) are offered late and say so. A differential set by a coast/drive pair of ramp angles
+  is not advised on: a lower angle locks more, and the app cannot tell the two apart.
+- **Le Mans Ultimate laps.** A standing-start first lap can be missing from the lap list, and
+  lap numbers are one lower than the game shows. Lap times are right.
+- **Fuel and tyre wear are not separated.** In one run they change together. Telling them
+  apart needs runs that start on different fuel loads with tyres of the same age (or the
+  reverse); the comparison labels the groups by what actually differs but does not yet
+  model each effect on its own.
 - **Le Mans Ultimate has no slip-angle channels**, so the cause of oversteer there is read
   from the pedals at the moments the steering shows it, which is coarser.
+
+## Replaying your own recordings
+
+    node tools/replay.js <folder with .ibt files> "<file-name prefix>" ["<track>"]
+
+A development tool. It runs a folder of iRacing recordings through the app in the order they
+were driven and prints, run by run, what you changed, what the lap did, and how each change
+stood against the advice given after the run before; then a score table. It is how the figures
+under "What has been checked independently" were produced. It reads the files and writes
+nothing.
 
 ## Tests
 
@@ -769,6 +1061,121 @@ The recorder tests itself: `recorder\Start-iRacing-Recorder.cmd -SelfTest` (52 c
 cover everything except the two Windows calls that open iRacing's memory and send the
 command).
 
+## What has been checked independently
+
+On 9 December 2026 the reading of telemetry and the advice rules were checked by reviewers that
+did not write the code (see the routing record in `CLAUDE.md`).
+
+- **iRacing reading.** A separate reader written from the file layout was compared with the app on
+  three real recordings (Ligier JS P320, BMW M Hybrid V8, FIA F4). Every channel the app uses is
+  identical after the stated unit conversions; lap times agree with the file to 0.003 s; setup
+  entries: none dropped out of 95, 110 and 54. Lateral acceleration against speed × yaw rate
+  correlates at 0.96–0.99, integrated speed matches track length to 0.3%, and wheel order and
+  left/right are confirmed from ride heights in corners.
+- **Le Mans Ultimate reading.** The app was compared with the raw database of one recording
+  (Fuji). Every channel matches, wheel order and tyre edges are right, and the five full laps match
+  the game's own times exactly. The recorder's file format reads back exactly; its reading of the
+  live game's memory cannot be checked without the game.
+- **Advice rules.** All 86 rule options and 20 rows of the "where a setting acts" table were held
+  against published references (iRacing's car manuals, HP Academy, Coach Dave Academy, Virtual
+  Racing School, Michelin's simulation articles and others): 75 supported, 10 that depend on the
+  car, 1 wrong. The wrong one (less differential preload for understeer on exit) is corrected.
+
+On 15 December 2026 the lap-time checks and the gearing reading were reviewed the same way
+before release, by a reviewer that had not seen them written. It reproduced eight problems, all
+fixed: the lap record could leave out the cure for a problem measured to cost time and offer its
+opposite; it could count a gain smaller than the normal scatter; a hold outlasted the result
+that contradicted it; "quicker with more of it" removed cures on a correlation; the fuel
+allowance ignored direction; the gearing reading called one lap both too long and too short,
+and lost top gear behind a slow gear change; a ranking factor was stored as if the car had
+changed. Each has a test named "review N" in `tests/`. Of four more it suspected, three are
+fixed (the "out of revs" margin, the low-revs rule using the sim's maximum, gear-stack words
+read too loosely) and one is listed under Known limits (lap records pooled across tracks).
+
+On 16 December 2026 the advice was replayed over the owner's own iRacing recordings in the order
+they were driven: 22 runs of a Ray FF1600 at three tracks, and 45 runs of a Super Formula SF23, a
+Super Formula Lights, an Aston Martin Valkyrie, an Audi GT3 and a Porsche GT4. For every change
+the driver made between runs the replay asks: was it what the app had advised after the run
+before, the opposite, or neither, and were the next laps quicker (typical lap and best lap) or
+slower? Counts for the four cars with a series of runs:
+
+| | Before | After |
+| :- | :- | :- |
+| FF1600: changes opposite to the advice, then quicker laps | 12 | 8 (2 of them tagged) |
+| FF1600: "take that change back" offered | 24 | 11 |
+| Four cars: "take that change back" offered | 109 | 74 |
+| Four cars: as advised, then slower laps | 36 | 23 |
+| Four cars: as advised, then quicker laps | 57 | 43 |
+| Four cars: opposite to the advice, then quicker laps | 29 | 29 |
+
+**What this does and does not show.** The driver got quicker through most of these days, so most
+changes of any kind were followed by quicker laps. Of the changes with a clear result, those the
+app had advised were followed by quicker laps 61% of the time before and 65% after; those it said
+nothing about, 61%; and those that went against it, 76% (29 of 38). On these recordings, then,
+going against the app's balance advice was followed by quicker laps more often than following it.
+The samples are small and a run is four to six laps, but that is the owner's complaint in numbers,
+and these changes narrow it without closing it. Both tables above count changes differently before
+and after (a camber that moves 0.01° when a spring is changed used to count as a change), so the
+rows are a guide, not a controlled comparison.
+
+**A measurement that points at the cause.** Pooling every run at a track (each run's corners
+compared only with themselves) gives the lap-time cost test hundreds of corner-laps instead of
+thirty. For the FF1600 it says: rear sliding on the way *into* corners has no link to corner time
+at any of the three tracks (458, 194 and 97 corner-laps); on the way *out* of slow corners none
+either, though out of medium-speed corners it costs time at two tracks; and *mid-corner* it costs
+time at two tracks and leans that way at the third. The app raises all of these at full strength
+and answers the first with brake bias and rear toe. Pooling is not built into the app yet; the
+numbers are from a one-off script.
+
+What the replay found and what was changed:
+
+- **Take-backs against the stopwatch.** After a quicker run the app asked for the changes just
+  made to be reversed whenever a balance figure had gone up, and the figures swing from run to
+  run on a handful of laps. See "Which way have you been going".
+- **One quick run after a poor one read as proof.** A gain now has to beat the best typical lap
+  already set at the track, a loss has to be worse than the usual pace there, and one run only
+  tags a change.
+- **The inside rear wheel read as rear locking.** On the FF1600 over 90% of "rear locking" was
+  the inside rear wheel while turning in; it stayed at 13–18% of hard braking through three steps
+  of brake bias forward. It is now a note, and a move of brake bias says so when the inside wheel
+  at the end it loads is already stopping.
+- **Gearing judged against revs the engine is not best at.** See "Gearing". With the change the
+  app agrees with both of the driver's own choices: the short stack at Oran Park, the standard
+  one at Tsukuba.
+- **A lap the sim had timed thrown out** (Le Mans, after a tow): the track length was taken from
+  the middle of two unequal gaps. The file's own figure now decides.
+- **Readings counted as changes.** Twelve litres of fuel out of the FF1600 raised it 0.7 and
+  0.9 mm and took 0.1° of camber off the rear with nothing touched, and the app then asked for
+  those "changes" to be taken back. On a pushrod car the ride height now counts only when the
+  pushrod or a spring was moved.
+- **Spring gaps, torsion-bar preload and pushrods read as something else**; advice built from a
+  lap through the pits; a degree sign read as two characters, which left camber without a unit;
+  a ride height raised four times with the reading unchanged and a fifth step still offered.
+- **Measured, not assumed:** which way the FF1600's rear anti-roll bar setting goes. Body roll
+  per g from the shock travel rises by about 3% for each 5 mm the setting comes down (three
+  comparisons, same springs), so a smaller number is a softer bar, as the app had it.
+
+The second independent review (same day, before release) reproduced eight problems in the first
+version of these changes, all fixed: "you have been quicker since" was claimed in 41 of 116 cases
+where the laps did not show it by the app's own test, and never lapsed; a rule that skipped
+ride-height channels reading below zero removed the clearest bottoming on one car; front locking
+was dropped while brake bias forward was advised; fuel knock-ons passed the filter; a run with no
+timed lap made every finding "appear"; records stored before the change were compared as if
+measured the same way; a pushrod was counted beside the ride height it moves; and the pace level
+was applied to gains only.
+
+Found and fixed by the 9 December checks: a reset to the pits was read as two crossings of the line (a
+fake part lap); garage readings such as spring deflection were treated as the spring setting;
+brake-bias migration, the fuel warning level and a damper slope were mistaken for the settings
+they resemble.
+
+## Working on this with Claude
+
+`CLAUDE.md` in the repository root holds the working rules for Claude sessions on this
+project, including the table that decides which model a delegated task runs on (planning
+and judgment on the coordinating model, research and reviews on Opus, well-specified small
+tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
+
 ## Layout
 
     index.html            page shell
@@ -781,8 +1188,9 @@ command).
     js/model/setup.js     setups from both sims, roles, differences
     js/data/car-limits.js per-car limits for iRacing, with their sources
     js/analysis/          handling analysis, advice rules, driving technique, what the
-                          driver felt (feel.js), tyre temperatures (tyres.js), learning
-                          from earlier sessions, baseline
+                          driver felt (feel.js), tyre temperatures (tyres.js), fuel and
+                          tyre wear over a run (stint.js), learning from earlier
+                          sessions, baseline
     js/io/recorder.js     talks to the iRacing recorder on this PC
     recorder/             the iRacing recorder (PowerShell, Windows), with a built-in self-test
     js/store/folders.js   watched folders, the file index, where you left off
@@ -792,6 +1200,10 @@ command).
     tests/                unit tests and the simulation that feeds them
 
 ## Third-party code
+
+The way advice is laid out follows the response rules of
+[i-have-adhd](https://github.com/ayghri/i-have-adhd) by Ayoub Ghriss (MIT). No code or text from
+it is included.
 
 `vendor/duckdb/duckdb-browser.iife.js` bundles [duckdb-wasm](https://github.com/duckdb/duckdb-wasm)
 (MIT) and [Apache Arrow JS](https://github.com/apache/arrow) (Apache-2.0). The pairing of

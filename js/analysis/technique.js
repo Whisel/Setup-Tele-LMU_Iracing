@@ -70,7 +70,7 @@
   function analyse(session, an) {
     const out = { laps: [], items: [], metrics: {}, ideal: null, notes: [] };
     const laps = pickLaps(session), corners = session.corners || [];
-    if (!laps.length || !corners.length) { out.notes.push('Driving advice needs at least one complete timed lap with detectable corners.'); return out; }
+    if (!laps.length || !corners.length) { out.notes.push('No complete timed lap with corners the app can find. Drive one full lap that does not pass through the pits, then load the run.'); return out; }
     session._gridCap = Math.max(session._gridCap || 14, laps.length + 8);
     const grids = laps.map((l) => S().lapGrid(session, l));
     const scts = sections(corners, grids[0].n);
@@ -103,7 +103,7 @@
           id: 'ideal', area: 'Lap time', gain, corners: loss.slice(0, 3).map((x) => name(x.k)), confidence: conf(laps.length),
           title: 'Best sections add up to ' + U.fmtLap(laps[best].time - gain) + ' (−' + gain.toFixed(2) + ' s)',
           detail: 'Lost on your best lap (lap ' + laps[best].num + '): ' + loss.slice(0, 3).map(why).join('; ') + '.',
-          how: 'Copy the quicker lap in the first corner listed, then the next.',
+          how: 'Copy the quicker lap in ' + loss.slice(0, 2).map((x) => name(x.k)).join(', then ') + '.',
           evidence: 'One section per corner, straight to straight. ' + lapWord + ' within 5% of your best.',
         });
       }

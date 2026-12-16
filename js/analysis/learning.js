@@ -49,20 +49,27 @@
     'understeer|entry': 'entry understeer', 'understeer|mid': 'mid-corner understeer', 'understeer|exit': 'exit understeer',
     'oversteer|entry': 'entry oversteer', 'oversteer|mid': 'mid-corner oversteer', 'oversteer|exit': 'exit oversteer',
     frontLock: 'front locking', rearLock: 'rear locking', wheelspin: 'wheelspin', traction: 'exit traction', bottoming: 'bottoming',
-    camberTooMuch: 'too much camber', camberTooLittle: 'too little camber', pressureHigh: 'high tyre pressure', pressureLow: 'low tyre pressure', tyreCold: 'cold tyres', tyreHot: 'hot tyres',
+    camberTooMuch: 'too much camber', camberTooLittle: 'too little camber', pressureHigh: 'high tyre pressure', pressureLow: 'low tyre pressure', tyreCold: 'cold tyres', tyreHot: 'hot tyres', gearLong: 'long gearing', gearBog: 'revs dropping out of slow corners', limiter: 'the rev limiter in top gear',
     brakeHot: 'brake temperature', limiter: 'hitting the limiter', lap: 'lap time', pace: 'lap time',
   };
   const targetText = (k) => TARGET_TEXT[k] || k;
   const lower = (t) => String(t || '').replace(/^./, (c) => c.toLowerCase());
 
+  /* The version of what a snapshot's findings mean. Raised when a finding is measured differently (5: locking means the
+     axle, not one inside wheel), so a record made before is not compared finding for finding with one made after:
+     "rear locking: gone" would be the definition changing, not the car. Lap times are compared across versions. */
+  const SNAPSHOT_V = 5;
+
   /* What to keep from a session so later sessions can be compared with it. */
   function snapshot(session, an, tech) {
     const timed = session.laps.filter((l) => l.complete && l.valid).map((l) => l.time).sort((a, b) => a - b);
     const near = timed.filter((t) => t <= timed[0] * 1.03);
-    const out = { v: 4, prof: STA.pace ? STA.pace.profile(session, an && an.balance ? an.balance.gmax : null) : null, medianLap: near.length ? U.median(near) : null, lapSpread: near.length >= 3 ? U.std(near) : null, findings: [], balance: null, metrics: {}, habits: [] };
+    const out = { v: SNAPSHOT_V, prof: STA.pace ? STA.pace.profile(session, an && an.balance ? an.balance.gmax : null) : null, medianLap: near.length ? U.median(near) : null, lapSpread: near.length >= 3 ? U.std(near) : null, findings: [], balance: null, metrics: {}, habits: [] };
     if (!an) return out;
     // raw: the severity before it was scaled down for coming second to another problem. cause and
     // withSlide pick the rule list (see advisor.ruleFor), so a later session can tell what a change was for.
+    // Average fuel at the start of the clean laps, so two runs on different fuel are not compared as equals.
+    if (session.ch && session.ch.fuel && STA.cost) { const cl = STA.cost.cleanLaps(session); if (cl.length) out.fuelAvg = +(cl.reduce((a, l) => a + l.fuel, 0) / cl.length).toFixed(2); }
     out.findings = an.findings.map((f) => Object.assign({ id: f.id, kind: f.kind, phase: f.phase, band: f.band, axle: f.axle, title: f.title, severity: +f.severity.toFixed(3) },
       f.raw != null ? { raw: +f.raw.toFixed(3) } : null, f.cause ? { cause: f.cause } : null, f.withSlide ? { withSlide: true } : null));
     out.tendencies = out.findings; // name used by the baseline builder
@@ -94,17 +101,85 @@
     return U.isNum(p.num) ? p.num : null;
   }
 
+  /* Gearing has its own direction: '+' is longer. A word ("Short", "Tall") or a ratio written as a decimal
+     (a higher number is a shorter gear) gives it; a bare list position or tooth counts do not, and are left out
+     rather than guessed. */
+  const GEARING = { gear: 1, finalDrive: 1 };
+  function gearLength(p) {
+    const s = String(p.raw).toLowerCase();
+    if (/\bshort/.test(s)) return 0;
+    if (/\b(standard|medium|normal)/.test(s)) return 1;
+    if (/\b(tall|long)/.test(s)) return 2;
+    const m = /(\d+\.\d+)/.exec(s);
+    return m && !/km\/h|mph/.test(s) ? -parseFloat(m[1]) : null;
+  }
+
+  /* Readings that move when something else is changed are not changes the driver made.
+     - A ride height that moves by a fraction of a millimetre, a camber by a hundredth of a degree.
+     - On a car whose ride height is set with a pushrod, perch or spring gap, the ride height is a result: it counts
+       only when one of those, or a spring, was changed at that end.
+     - Fuel moves the car on its springs: 12 L out of an FF1600 raised it 0.7 and 0.9 mm and took 0.1° of camber off
+       the rear with nothing touched. When the fuel differs by 2 L or more, ride heights within 1.5 mm, cambers within
+       0.1° and toe within 0.1 mm are taken as the fuel; the same small camber and toe steps are taken as the ride
+       height when its adjuster at that end was moved.
+     A deliberate 0.1° step made in the same run as a fuel or ride-height change is lost to this; that is the price. */
+  const RH_ADJUST = { perch: 1 };
+  function context(a, b) {
+    const bMap = new Map(b.params.map((p) => [p.id, p])), ctx = { fuel: false, adjusters: {}, moved: {} };
+    for (const pa of a.params) {
+      const pb = bMap.get(pa.id); if (!pb || pa.derived) continue;
+      const changed = String(pa.raw) !== String(pb.raw), ax = pa.axle || '';
+      if (pa.role === 'fuel' && U.isNum(pa.num) && U.isNum(pb.num) && Math.abs(pb.num - pa.num) >= 2) ctx.fuel = true;
+      if (RH_ADJUST[pa.role]) { ctx.adjusters[ax] = true; if (changed) ctx.moved[ax] = true; }
+      if ((pa.role === 'spring' || pa.role === 'thirdSpring') && changed) ctx.moved[ax] = ctx.moved[ax] || 'spring';
+    }
+    return ctx;
+  }
+  function knockOn(p, d, ctx) {
+    const u = String(p.unit || '').toLowerCase(), m = Math.abs(d), ax = p.axle || '', mm = u === 'mm';
+    if (p.role === 'rideHeight') {
+      if (m < (mm ? 0.5 : 0.02)) return true;
+      if (ctx && ctx.adjusters[ax]) return !ctx.moved[ax];
+      return !!(ctx && ctx.fuel && m < (mm ? 1.5 : 0.06));
+    }
+    const small = ctx && (ctx.fuel || ctx.moved[ax] === true);
+    if (p.role === 'camber') return m < 0.05 || !!(small && m < 0.105);
+    if (p.role === 'toe') return m < (mm ? 0.05 : 0.005) || !!(small && m < (mm ? 0.105 : 0.0105));
+    return false;
+  }
+  /* Settings that changed between two setups and are not in the judged list: a bar position written "P3", a count of
+     clutch plates, a ramp-angle pair, left and right moved opposite ways. Their direction cannot be read, but they
+     were changed, so a lap gained in that run is not all down to the settings that can be. Counted per role and axle.
+     A pushrod, perch or gap is not counted beside the ride height it moved: that is one change, not two. */
+  const NOT_HANDLING = { fuel: 1, fuelWarning: 1, reading: 1, tyreCompound: 1 };
+  function unjudged(a, b, judged) {
+    if (!a || !b) return 0;
+    const bMap = new Map(b.params.map((p) => [p.id, p])), seen = new Set(judged.map((c) => c.role + '|' + (c.axle || ''))), ctx = context(a, b);
+    const extra = new Set();
+    for (const pa of a.params) {
+      const pb = bMap.get(pa.id);
+      if (!pb || pa.derived || !pa.role || NOT_HANDLING[pa.role] || String(pa.raw) === String(pb.raw)) continue;
+      if (U.isNum(pa.num) && U.isNum(pb.num) && knockOn(pa, pb.num - pa.num, ctx)) continue;
+      if (RH_ADJUST[pa.role] && seen.has('rideHeight|' + (pa.axle || ''))) continue;
+      const k = pa.role + '|' + (pa.axle || '');
+      if (!seen.has(k)) extra.add(k);
+    }
+    return extra.size;
+  }
+
   function changesBetween(a, b) {
     if (!a || !b) return [];
-    const bMap = new Map(b.params.map((p) => [p.id, p])), groups = new Map();
+    const bMap = new Map(b.params.map((p) => [p.id, p])), groups = new Map(), ctx = context(a, b);
     for (const pa of a.params) {
       const pb = bMap.get(pa.id);
       if (!pb || pa.derived || !pa.role || !AD().ROLE[pa.role]) continue;
       let d = null;
-      if (U.isNum(pa.num) && U.isNum(pb.num) && String(pa.unit).toLowerCase() === String(pb.unit).toLowerCase()) d = pb.num - pa.num;
+      if (GEARING[pa.role]) { const x = gearLength(pa), y = gearLength(pb); if (x != null && y != null) d = y - x; }
+      else if (U.isNum(pa.num) && U.isNum(pb.num) && String(pa.unit).toLowerCase() === String(pb.unit).toLowerCase()) d = pb.num - pa.num;
       else if (pa.index != null && pb.index != null) d = pb.index - pa.index;
       else if (TEXT_LEVEL[pa.role]) { const x = level(pa), y = level(pb); if (x != null && y != null) d = y - x; }
       if (!d || Math.abs(d) < 1e-9) continue;
+      if (knockOn(pa, d, ctx)) continue; // a reading that followed something else, not a change the driver made
       const key = pa.role + '|' + (pa.axle || '');
       const g = groups.get(key) || { role: pa.role, axle: pa.axle || null, up: 0, down: 0, from: [], to: [] };
       if (d > 0) g.up++; else g.down++;
@@ -168,6 +243,7 @@
       if (!lap || lap.rel == null) return { text: 'no lap times', word: 'unknown', gain: 0 };
       return { text: lap.word === 'same' ? 'no real change' : Math.abs(lap.rel * 100).toFixed(2) + '% ' + lap.word, word: lap.word === 'faster' ? 'better' : lap.word === 'slower' ? 'worse' : 'same', gain: -lap.rel };
     }
+    if ((before.v || 0) !== (after.v || 0)) return { text: 'measured differently before an update: open the earlier recording again to compare', word: 'unknown', gain: 0 };
     if (isBalance(f) && before.balance && after.balance && f.phase && f.band) {
       const x = before.balance[f.phase][f.band], y = after.balance[f.phase][f.band];
       if (x != null && y != null) {
@@ -228,15 +304,30 @@
      notes:   { [changeKey]: { target, verdict } }, what the driver has said about this pair.
      learned: Map targetKey -> [{ key }], answers this car has taught the app before this pair. */
   /* feel: { before, after }, what the driver noted for the two runs ({ felt, ideas }). */
+  const FUEL_PER_LITRE = 0.0003;
+  /* The typical lap of one run against another: the difference, the part of it the fuel explains, the scatter it has
+     to clear, and the verdict. Used wherever two runs are compared, so "faster" means one thing. */
+  function lapVerdict(before, after) {
+    const paceB = before.medianLap || before.bestLap, paceA = after.medianLap || after.bestLap;
+    const rel = paceB && paceA ? (paceA - paceB) / paceB : null;
+    // A lighter car is quicker whatever the setup. Lap time against fuel on the clean laps of the real recordings:
+    // 0.027% of the lap per litre (Ligier P320) and 0.025% (FIA F4); the BMW hybrid showed no slope. 0.03% is used.
+    const fuelDiff = U.isNum(before.fuelAvg) && U.isNum(after.fuelAvg) ? after.fuelAvg - before.fuelAvg : null;
+    // The allowance has a direction: a heavier second run that is still quicker is a real gain, and a lighter one has
+    // to beat what the fuel alone would give. What the fuel explains is taken off first (fuelShift); because the
+    // per-litre figure is uncertain (the cars measured range from none to 0.03%), half of it also widens the floor.
+    const fuelShift = fuelDiff != null ? FUEL_PER_LITRE * fuelDiff : 0, fuelBlur = Math.abs(fuelShift);
+    // Lap times that vary a lot make a small difference meaningless.
+    const noise = Math.max(0.003, ((before.lapSpread || 0) + (after.lapSpread || 0)) / 2 / (paceB || 1)) + 0.5 * fuelBlur;
+    const fair = rel == null ? null : rel - fuelShift; // the lap-time change with the fuel taken out
+    return { before: paceB, after: paceA, rel, fair, word: rel == null ? 'unknown' : fair <= -noise ? 'faster' : fair >= noise ? 'slower' : 'same', noise, noisy: noise > 0.006,
+      fuelDiff, fuelShift, fuelBlur, fuelNote: fuelDiff != null && Math.abs(fuelDiff) >= 5 ? 'The runs carried different fuel (' + before.fuelAvg.toFixed(0) + ' L against ' + after.fuelAvg.toFixed(0) + ' L on average), worth about ' + (fuelBlur * (paceB || 0)).toFixed(2) + ' s a lap on its own; that is taken out before the laps are compared.' : '' };
+  }
   function judge(before, after, setupBefore, setupAfter, notes, learned, feel) {
     const LEARNED = { effect: 'Learned on this car: it cut this problem before.' };
     const match = (c, f) => ruleMatch(c, f) || (learned && (learned.get(targetKey(f)) || []).some((e) => e.key === c.key) ? LEARNED : null);
-    const changes = changesBetween(setupBefore, setupAfter);
-    const paceB = before.medianLap || before.bestLap, paceA = after.medianLap || after.bestLap;
-    const rel = paceB && paceA ? (paceA - paceB) / paceB : null;
-    // Lap times that vary a lot make a small difference meaningless.
-    const noise = Math.max(0.003, ((before.lapSpread || 0) + (after.lapSpread || 0)) / 2 / (paceB || 1));
-    const lap = { before: paceB, after: paceA, rel, word: rel == null ? 'unknown' : rel <= -noise ? 'faster' : rel >= noise ? 'slower' : 'same', noise, noisy: noise > 0.006 };
+    const changes = changesBetween(setupBefore, setupAfter), others = unjudged(setupBefore, setupAfter, changes);
+    const lap = lapVerdict(before, after), paceB = lap.before, paceA = lap.after, rel = lap.rel;
     // The problems on the car before the change: what the telemetry found, with what the driver felt worked in.
     const fb = feel && feel.before, fa = feel && feel.after;
     const found = STA.feel && fb && fb.felt && fb.felt.length ? STA.feel.merge({ findings: before.findings || before.tendencies || [] }, fb).findings : before.findings || before.tendencies || [];
@@ -271,7 +362,7 @@
       const T = c.targets.filter((t) => t.word !== 'unknown');
       const better = T.some((t) => t.word === 'better' || t.word === 'overshot'), worse = T.some((t) => t.word === 'worse'), slight = T.some((t) => t.word === 'slight');
       c.overshot = T.some((t) => t.word === 'overshot');
-      c.shared = changes.length - 1;
+      c.shared = changes.length - 1 + others;
       if (c.why === 'pace') { c.verdict = byTime; c.cause = !c.time ? 'lapOnly' : tw === 'faster' ? 'paceGain' : tw === 'slower' ? 'paceLoss' : 'paceEven'; }
       else if (!c.targets.length) { c.verdict = byTime; c.cause = 'lapOnly'; }
       else if (!T.length) { c.verdict = 'none'; c.cause = 'unmeasured'; }
@@ -307,10 +398,14 @@
       const m = moveOf(f);
       if (m.word === 'better') bonus.push(Object.assign({ id: f.id, title: f.title, kind: f.kind, phase: f.phase, band: f.band, axle: f.axle, key: targetKey(f), credit: changes.map((c) => c.key) }, m));
     }
-    return { changes, lap, bonus, pace: pd };
+    return { changes, others, lap, bonus, pace: pd };
   }
 
-  /* Consecutive sessions with the same car at the same track that used different setups. */
+  /* Lap times are compared only between runs in comparable weather (js/model/weather.js); a summary saved before
+     weather was recorded has none and is comparable with everything. */
+  const sameWeather = (a, b) => (STA.weather ? STA.weather.comparable(a, b) : true);
+
+  /* Consecutive sessions with the same car at the same track that used different setups, in comparable weather. */
   function pairs(summaries, setups, q) {
     const byId = new Map(setups.map((s) => [s.id, s])), tracks = new Map();
     for (const s of summaries) {
@@ -323,6 +418,7 @@
       list.sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
       for (let i = 1; i < list.length; i++) {
         if (list[i].setupId === list[i - 1].setupId) continue;
+        if (!sameWeather(list[i - 1].weather, list[i].weather)) continue; // a wet run and a dry run are not compared for lap time
         out.push({ before: list[i - 1], after: list[i], setupBefore: byId.get(list[i - 1].setupId), setupAfter: byId.get(list[i].setupId) });
       }
     }
@@ -336,21 +432,48 @@
      session before the first. Only sessions up to this one count, so looking back at an older run
      is not answered with what came later. The advisor uses it to stop repeating a change that is
      not working and to offer one back when the car has got worse since (advisor.js). */
+  /* The laps now against the laps before a setting began to move. "Faster" is the verdict every other comparison uses
+     (the typical lap quicker by more than the scatter of the two runs, fuel taken out), with the best lap not clearly
+     slower (a quarter of a percent): a tidier run that has lost its pace does not count. `inside` is a typical lap
+     that is quicker by a tenth of a percent or more but not by more than the scatter. `secs` is what the stopwatch
+     shows on a typical lap, with no fuel allowance, because that is the figure quoted to the driver. */
+  function lapSince(then, now) {
+    if (!then || !now) return null;
+    const v = lapVerdict(then, now);
+    if (v.rel == null) return null;
+    const best = then.bestLap && now.bestLap ? (now.bestLap - then.bestLap) / then.bestLap - v.fuelShift : null;
+    const bestOk = best == null || best <= 0.0025;
+    return { median: v.fair, best, noise: v.noise, word: v.word, secs: v.after - v.before,
+      faster: v.word === 'faster' && bestOk, slower: v.word === 'slower' && (best == null || best >= -0.0025),
+      // quicker on the stopwatch but inside the scatter: worth saying, not worth acting on
+      inside: v.word === 'same' && v.fair <= -0.001 && bestOk };
+  }
+
   function trail(summaries, setups, session) {
     const out = new Map();
     if (!session || !session.setup) return out;
     const byId = new Map(setups.map((s) => [s.id, s]));
-    const q = { sim: session.meta.sim, car: session.meta.car, track: session.trackName };
-    const mine = summaries.filter((s) => s.sim === q.sim && STA.library.sameCar(s.car, q.car) && STA.library.sameTrack(s.track, q.track) && s.setupId && byId.has(s.setupId))
+    const q = { sim: session.meta.sim, car: session.meta.car, track: session.trackName }, wx = session.meta.weather;
+    // Runs with a timed lap only: one stored from an out-lap has no pace and no findings to compare with.
+    // Only runs in weather comparable with this one: lap times are not compared across weather.
+    const mine = summaries.filter((s) => s.sim === q.sim && STA.library.sameCar(s.car, q.car) && STA.library.sameTrack(s.track, q.track) && s.setupId && byId.has(s.setupId) && (s.bestLap || s.id === session.id)
+      && (s.id === session.id || sameWeather(s.weather, wx)))
       .sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
     const at = mine.findIndex((s) => s.id === session.id);
     for (let i = 1; i <= at; i++) {
       if (mine[i].setupId === mine[i - 1].setupId) continue;
       for (const c of changesBetween(byId.get(mine[i - 1].setupId), byId.get(mine[i].setupId))) {
         const k = c.role + '|' + (c.axle || ''), e = out.get(k);
-        if (e && e.dir === c.dir) { e.n++; e.to = c.to; }
-        else out.set(k, { role: c.role, axle: c.axle, dir: c.dir, n: 1, from: c.from, to: c.to, then: mine[i - 1], when: mine[i].recordedAt || 0 });
+        if (e && e.dir === c.dir) { e.n++; e.to = c.to; e.iLast = i; }
+        else out.set(k, { role: c.role, axle: c.axle, dir: c.dir, n: 1, from: c.from, to: c.to, then: mine[i - 1], when: mine[i].recordedAt || 0, iLast: i });
       }
+    }
+    // What the stopwatch says since each of those moves began (advisor.js: a move the laps have rewarded is not
+    // reversed): this run against the run before the move, and, so that a move is not credited with a gain that
+    // came later from something else, the run in which the last step was made against the run before it.
+    if (at >= 0) for (const e of out.values()) {
+      e.lap = lapSince(e.then, mine[at]);
+      e.own = lapSince(mine[e.iLast - 1], mine[e.iLast]);
     }
     return out;
   }
@@ -379,9 +502,42 @@
     // dead: no effect at all (as opposed to "problem smaller but no time gained" or "step too small").
     const DEAD = { noLever: 1, driver: 1, paceEven: 1, lapOnly: 1 };
     const stat = (c) => stats.get(c.key) || stats.set(c.key, { title: c.title, tried: 0, helped: 0, none: 0, hurt: 0, dead: 0, time: 0, timed: 0, trials: [], by: {} }).get(c.key);
+    /* What the lap time did after every change, whatever the change was for and however many were made together.
+       This is the record the advice must not argue with: a change that was followed by faster laps is not
+       reversed on the strength of a general rule. A change made with k others counts 1/k.
+         key -> { title, role, axle, dir, faster, slower, same, net (seconds a lap, weighted), n, trials: [...] } */
+    const lapEv = new Map();
+    /* The driver's pace at this track before a run, from two earlier runs or more with at least three timed laps,
+       each put on the fuel of the run being judged: the best typical lap (a gain has to beat it) and the middle one
+       (a loss has to be worse than it). Both tests are there for the same reason: the run before is one sample. */
+    const level = (run) => {
+      const before = summaries.filter((s) => s.sim === q.sim && STA.library.sameCar(s.car, q.car) && STA.library.sameTrack(s.track, run.track) && (s.recordedAt || 0) < (run.recordedAt || 0) && s.medianLap && s.lapSpread != null
+        && sameWeather(s.weather, run.weather))
+        .map((s) => s.medianLap * (1 + (U.isNum(s.fuelAvg) && U.isNum(run.fuelAvg) ? FUEL_PER_LITRE * (run.fuelAvg - s.fuelAvg) : 0)));
+      return before.length >= 2 ? { best: Math.min(...before), typical: U.median(before) } : null;
+    };
     for (const p of pairs(summaries, setups, { sim: q.sim, car: q.car })) {
       const j = judge(p.before, p.after, p.setupBefore, p.setupAfter, reasons && reasons[p.after.id], active(), feelPair(feel, p)), when = p.after.recordedAt || 0;
       judged.set(p.after.id, Object.assign({ pair: p }, j));
+      if (j.lap.rel != null) for (const c of j.changes) {
+        const e = lapEv.get(c.key) || lapEv.set(c.key, { key: c.key, title: c.title, role: c.role, axle: c.axle || null, dir: c.dir, faster: 0, slower: 0, same: 0, net: 0, n: 0, trials: [], tracks: {} }).get(c.key);
+        // The lap as a whole has to clear the noise floor and the fuel allowance first (judge); only then does the
+        // time where the change acts decide which way it counts.
+        let word = j.lap.word === 'same' ? 'same' : c.time ? c.time.word : j.lap.word;
+        // A gain counts only when it beats the best typical lap already set at this track: quicker than a poor run
+        // before it, but no quicker than two runs ago, is getting back to where the driver was.
+        // "Beats" means by half the scatter or 0.15%, whichever is more: 0.03 s under an earlier run is the same pace.
+        const lv = level(p.after), margin = Math.max(0.0015, j.lap.noise / 2);
+        if (word === 'faster' && lv && p.after.medianLap > lv.best * (1 - margin)) word = 'same';
+        // And a loss only when it is worse than the driver's usual pace there: slower than one very good run is not.
+        if (word === 'slower' && lv && p.after.medianLap < lv.typical * (1 + margin)) word = 'same';
+        const made = j.changes.length + j.others;
+        const w = 1 / made, secs = c.time ? c.time.net : j.lap.after - j.lap.before;
+        // The same record per track: wing and gearing answers do not carry from one circuit to another (see advisor.js).
+        const tk = U.slug(p.after.track || ''), et = e.tracks[tk] || (e.tracks[tk] = { key: c.key, title: c.title, role: c.role, axle: c.axle || null, dir: c.dir, faster: 0, slower: 0, same: 0, net: 0, n: 0, trials: [] });
+        const trial = { when: p.after.recordedAt || 0, track: p.after.track, word, secs, shared: made - 1, from: c.from, to: c.to };
+        for (const x of [e, et]) { if (word === 'faster' || word === 'slower' || word === 'same') { x[word] += w; x.n++; if (word !== 'same') x.net += w * secs; } x.trials.push(trial); }
+      }
       for (const c of j.changes) {
         if (c.cause === 'unmeasured' || c.cause === 'notSeen') continue;
         // A change that was not aimed at anything is only counted when it was the only change,
@@ -434,7 +590,18 @@
     for (const g of lapGains) relay.push({ kind: 'lap', when: g.when, confidence: 'low', text: g.title + ' on its own: lap ' + Math.abs(g.rel * 100).toFixed(2) + '% faster at ' + g.track + '.' });
     const order = { new: 0, works: 1, size: 2, fails: 3, mixed: 4, lap: 5 };
     relay.sort((a, b) => order[a.kind] - order[b.kind] || b.when - a.when);
-    return { stats, links: live, relay, judged };
+    for (const e of lapEv.values()) {
+      if (AD().TRACK_BOUND[e.role]) continue; // wing and gearing: said per track on the advice tab, not as a rule for the car
+      const lead = e.faster - e.slower, last = e.trials[e.trials.length - 1];
+      // The same test the advice uses (advisor.js): a lead of one, the seconds agreeing with it, the latest result not against it.
+      if (Math.abs(lead) < AD().LAP_HOLD || e.n < 2 || (lead > 0) !== (e.net < 0) || (lead > 0 ? last.word === 'slower' : last.word === 'faster')) continue;
+      const per = Math.abs(e.net) / Math.max(1e-9, e.faster + e.slower);
+      relay.push({ kind: lead > 0 ? 'works' : 'fails', when: last.when, confidence: e.trials.every((t) => !t.shared) ? sure(e.n, true) : 'low',
+        text: e.title + ': followed by ' + (lead > 0 ? 'faster' : 'slower') + ' laps on this car (' + sec(per) + ' a lap, ' + runs(e.n) + (e.trials.some((t) => t.shared) ? ', with other changes' : '') + '). '
+          + (lead > 0 ? 'The opposite is left out unless the problem it answers is measured to cost time.' : 'Left out unless the problem it answers is measured to cost time.') });
+    }
+    relay.sort((a, b) => order[a.kind] - order[b.kind] || b.when - a.when);
+    return { stats, links: live, relay, judged, lapEvidence: lapEv };
   }
 
   /* Kept for callers that only want the tallies. */
@@ -452,6 +619,8 @@
     if (at < 0) return null;
     if (at === 0) return { first: true, sessions: mine.length };
     const after = mine[at], before = mine[at - 1], byId = new Map(setups.map((s) => [s.id, s]));
+    // The run before was in different weather: nothing about the change can be read from the laps or the findings.
+    if (!sameWeather(before.weather, after.weather)) return { otherWeather: true, before, after, sessions: mine.length };
     if (before.setupId === after.setupId) return { sameSetup: true, before, after, sessions: mine.length };
     const a = byId.get(before.setupId), b = byId.get(after.setupId);
     if (!a || !b) return null;
@@ -460,5 +629,5 @@
     return { before, after, setupBefore: a, setupAfter: b, changes: j.changes, lap: j.lap, bonus: j.bonus, pace: j.pace, sessions: mine.length, choices: intentChoices(before), feltBefore: !!(feel && feel[before.id] && feel[before.id].felt && feel[before.id].felt.length), feltAfter: !!(feel && feel[after.id] && feel[after.id].felt && feel[after.id].felt.length) };
   }
 
-  STA.learning = { snapshot, changesBetween, addresses, judge, pairs, trail, outcomes, knowledge, review, intentChoices, targetKey, targetText };
+  STA.learning = { snapshot, changesBetween, unjudged, addresses, judge, pairs, trail, lapSince, lapVerdict, SNAPSHOT_V, outcomes, knowledge, review, intentChoices, targetKey, targetText };
 })(typeof window !== 'undefined' ? window : globalThis);
