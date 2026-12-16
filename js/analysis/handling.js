@@ -456,17 +456,10 @@
         detail: 'Peak disc ' + Math.max(fMax, rMax).toFixed(0) + ' °C, ' + (fMax >= rMax ? 'front' : 'rear') + '.', evidence: 'Brake temperatures, ' + lapWord + '. Safe limits depend on the disc material.', severity: 0.4, confidence: 'low' });
     }
 
-    /* ---------- gearing ---------- */
-    if (session.meta.maxRpm && grids[0].rpm && grids[0].gear) {
-      let top = 0; for (const g of grids) { const m = U.minMax(g.gear)[1]; if (m > top) top = m; }
-      let lim = 0, tot = 0;
-      for (const g of grids) for (let i = 1; i < g.n; i++) {
-        const dt = g.t[i] - g.t[i - 1]; if (!(dt > 0)) continue; tot += dt;
-        if (g.gear[i] === top && g.throttle[i] > 0.95 && g.rpm[i] > 0.985 * session.meta.maxRpm) lim += dt;
-      }
-      out.gearing = { topGear: top, limiterShare: tot ? lim / tot : 0 };
-      if (out.gearing.limiterShare > 0.015) out.findings.push({ id: 'limiter', kind: 'limiter', area: 'Gearing', title: 'On the rev limiter in top gear',
-        detail: 'Within 1.5% of max revs in gear ' + top + ' for ' + (out.gearing.limiterShare * 100).toFixed(1) + '% of the lap.', evidence: 'RPM and gear, ' + lapWord + '.', severity: 0.5, confidence: conf(laps.length) });
+    /* ---------- gearing (gearing.js) ---------- */
+    if (STA.gearing) {
+      const gz = STA.gearing.analyse(session, grids, lapWord, conf(laps.length));
+      if (gz) { out.gearing = gz; for (const f of gz.findings) out.findings.push(f); }
     }
 
     /* A rear that steps out on the throttle shows up three ways: as exit oversteer, as wheelspin

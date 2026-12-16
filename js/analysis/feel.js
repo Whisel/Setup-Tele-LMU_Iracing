@@ -102,7 +102,8 @@
       if (f.felt) f.rearFirst = loose.some((o) => o.phase === f.phase && overlap(o, f));
       else if (f.rearFirst && !loose.length) f.rearFirst = false;
     }
-    findings.sort((a, b) => b.severity - a.severity);
+    const wt = (f) => (STA.cost ? STA.cost.weightOf(f) : f.severity);
+    findings.sort((a, b) => wt(b) - wt(a));
     return Object.assign({}, an, { findings, setAside, felt, good });
   }
 

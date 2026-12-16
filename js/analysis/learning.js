@@ -49,7 +49,7 @@
     'understeer|entry': 'entry understeer', 'understeer|mid': 'mid-corner understeer', 'understeer|exit': 'exit understeer',
     'oversteer|entry': 'entry oversteer', 'oversteer|mid': 'mid-corner oversteer', 'oversteer|exit': 'exit oversteer',
     frontLock: 'front locking', rearLock: 'rear locking', wheelspin: 'wheelspin', traction: 'exit traction', bottoming: 'bottoming',
-    camberTooMuch: 'too much camber', camberTooLittle: 'too little camber', pressureHigh: 'high tyre pressure', pressureLow: 'low tyre pressure', tyreCold: 'cold tyres', tyreHot: 'hot tyres',
+    camberTooMuch: 'too much camber', camberTooLittle: 'too little camber', pressureHigh: 'high tyre pressure', pressureLow: 'low tyre pressure', tyreCold: 'cold tyres', tyreHot: 'hot tyres', gearLong: 'long gearing', gearBog: 'revs dropping out of slow corners', limiter: 'the rev limiter in top gear',
     brakeHot: 'brake temperature', limiter: 'hitting the limiter', lap: 'lap time', pace: 'lap time',
   };
   const targetText = (k) => TARGET_TEXT[k] || k;
@@ -63,6 +63,8 @@
     if (!an) return out;
     // raw: the severity before it was scaled down for coming second to another problem. cause and
     // withSlide pick the rule list (see advisor.ruleFor), so a later session can tell what a change was for.
+    // Average fuel at the start of the clean laps, so two runs on different fuel are not compared as equals.
+    if (session.ch && session.ch.fuel && STA.cost) { const cl = STA.cost.cleanLaps(session); if (cl.length) out.fuelAvg = +(cl.reduce((a, l) => a + l.fuel, 0) / cl.length).toFixed(2); }
     out.findings = an.findings.map((f) => Object.assign({ id: f.id, kind: f.kind, phase: f.phase, band: f.band, axle: f.axle, title: f.title, severity: +f.severity.toFixed(3) },
       f.raw != null ? { raw: +f.raw.toFixed(3) } : null, f.cause ? { cause: f.cause } : null, f.withSlide ? { withSlide: true } : null));
     out.tendencies = out.findings; // name used by the baseline builder
@@ -94,6 +96,19 @@
     return U.isNum(p.num) ? p.num : null;
   }
 
+  /* Gearing has its own direction: '+' is longer. A word ("Short", "Tall") or a ratio written as a decimal
+     (a higher number is a shorter gear) gives it; a bare list position or tooth counts do not, and are left out
+     rather than guessed. */
+  const GEARING = { gear: 1, finalDrive: 1 };
+  function gearLength(p) {
+    const s = String(p.raw).toLowerCase();
+    if (/\bshort/.test(s)) return 0;
+    if (/\b(standard|medium|normal)/.test(s)) return 1;
+    if (/\b(tall|long)/.test(s)) return 2;
+    const m = /(\d+\.\d+)/.exec(s);
+    return m && !/km\/h|mph/.test(s) ? -parseFloat(m[1]) : null;
+  }
+
   function changesBetween(a, b) {
     if (!a || !b) return [];
     const bMap = new Map(b.params.map((p) => [p.id, p])), groups = new Map();
@@ -101,7 +116,8 @@
       const pb = bMap.get(pa.id);
       if (!pb || pa.derived || !pa.role || !AD().ROLE[pa.role]) continue;
       let d = null;
-      if (U.isNum(pa.num) && U.isNum(pb.num) && String(pa.unit).toLowerCase() === String(pb.unit).toLowerCase()) d = pb.num - pa.num;
+      if (GEARING[pa.role]) { const x = gearLength(pa), y = gearLength(pb); if (x != null && y != null) d = y - x; }
+      else if (U.isNum(pa.num) && U.isNum(pb.num) && String(pa.unit).toLowerCase() === String(pb.unit).toLowerCase()) d = pb.num - pa.num;
       else if (pa.index != null && pb.index != null) d = pb.index - pa.index;
       else if (TEXT_LEVEL[pa.role]) { const x = level(pa), y = level(pb); if (x != null && y != null) d = y - x; }
       if (!d || Math.abs(d) < 1e-9) continue;
@@ -228,6 +244,7 @@
      notes:   { [changeKey]: { target, verdict } }, what the driver has said about this pair.
      learned: Map targetKey -> [{ key }], answers this car has taught the app before this pair. */
   /* feel: { before, after }, what the driver noted for the two runs ({ felt, ideas }). */
+  const FUEL_PER_LITRE = 0.0003;
   function judge(before, after, setupBefore, setupAfter, notes, learned, feel) {
     const LEARNED = { effect: 'Learned on this car: it cut this problem before.' };
     const match = (c, f) => ruleMatch(c, f) || (learned && (learned.get(targetKey(f)) || []).some((e) => e.key === c.key) ? LEARNED : null);
@@ -235,8 +252,18 @@
     const paceB = before.medianLap || before.bestLap, paceA = after.medianLap || after.bestLap;
     const rel = paceB && paceA ? (paceA - paceB) / paceB : null;
     // Lap times that vary a lot make a small difference meaningless.
-    const noise = Math.max(0.003, ((before.lapSpread || 0) + (after.lapSpread || 0)) / 2 / (paceB || 1));
-    const lap = { before: paceB, after: paceA, rel, word: rel == null ? 'unknown' : rel <= -noise ? 'faster' : rel >= noise ? 'slower' : 'same', noise, noisy: noise > 0.006 };
+    // A lighter car is quicker whatever the setup. Lap time against fuel on the clean laps of the real recordings:
+    // 0.027% of the lap per litre (Ligier P320) and 0.025% (FIA F4); the BMW hybrid showed no slope. 0.03% is used.
+    // When the two runs carried different fuel, that much of the difference proves nothing.
+    const fuelDiff = U.isNum(before.fuelAvg) && U.isNum(after.fuelAvg) ? after.fuelAvg - before.fuelAvg : null;
+    // The allowance has a direction: a heavier second run that is still quicker is a real gain, and a lighter one has
+    // to beat what the fuel alone would give. What the fuel explains is taken off first (fuelShift); because the
+    // per-litre figure is uncertain (the cars measured range from none to 0.03%), half of it also widens the floor.
+    const fuelShift = fuelDiff != null ? FUEL_PER_LITRE * fuelDiff : 0, fuelBlur = Math.abs(fuelShift);
+    const noise = Math.max(0.003, ((before.lapSpread || 0) + (after.lapSpread || 0)) / 2 / (paceB || 1)) + 0.5 * fuelBlur;
+    const fair = rel == null ? null : rel - fuelShift; // the lap-time change with the fuel taken out
+    const lap = { before: paceB, after: paceA, rel, fair, word: rel == null ? 'unknown' : fair <= -noise ? 'faster' : fair >= noise ? 'slower' : 'same', noise, noisy: noise > 0.006,
+      fuelDiff, fuelBlur, fuelNote: fuelDiff != null && Math.abs(fuelDiff) >= 5 ? 'The runs carried different fuel (' + before.fuelAvg.toFixed(0) + ' L against ' + after.fuelAvg.toFixed(0) + ' L on average), worth about ' + (fuelBlur * (paceB || 0)).toFixed(2) + ' s a lap on its own; that is taken out before the laps are compared.' : '' };
     // The problems on the car before the change: what the telemetry found, with what the driver felt worked in.
     const fb = feel && feel.before, fa = feel && feel.after;
     const found = STA.feel && fb && fb.felt && fb.felt.length ? STA.feel.merge({ findings: before.findings || before.tendencies || [] }, fb).findings : before.findings || before.tendencies || [];
@@ -379,9 +406,25 @@
     // dead: no effect at all (as opposed to "problem smaller but no time gained" or "step too small").
     const DEAD = { noLever: 1, driver: 1, paceEven: 1, lapOnly: 1 };
     const stat = (c) => stats.get(c.key) || stats.set(c.key, { title: c.title, tried: 0, helped: 0, none: 0, hurt: 0, dead: 0, time: 0, timed: 0, trials: [], by: {} }).get(c.key);
+    /* What the lap time did after every change, whatever the change was for and however many were made together.
+       This is the record the advice must not argue with: a change that was followed by faster laps is not
+       reversed on the strength of a general rule. A change made with k others counts 1/k.
+         key -> { title, role, axle, dir, faster, slower, same, net (seconds a lap, weighted), n, trials: [...] } */
+    const lapEv = new Map();
     for (const p of pairs(summaries, setups, { sim: q.sim, car: q.car })) {
       const j = judge(p.before, p.after, p.setupBefore, p.setupAfter, reasons && reasons[p.after.id], active(), feelPair(feel, p)), when = p.after.recordedAt || 0;
       judged.set(p.after.id, Object.assign({ pair: p }, j));
+      if (j.lap.rel != null) for (const c of j.changes) {
+        const e = lapEv.get(c.key) || lapEv.set(c.key, { key: c.key, title: c.title, role: c.role, axle: c.axle || null, dir: c.dir, faster: 0, slower: 0, same: 0, net: 0, n: 0, trials: [], tracks: {} }).get(c.key);
+        // The lap as a whole has to clear the noise floor and the fuel allowance first (judge); only then does the
+        // time where the change acts decide which way it counts.
+        const word = j.lap.word === 'same' ? 'same' : c.time ? c.time.word : j.lap.word;
+        const w = 1 / j.changes.length, secs = c.time ? c.time.net : j.lap.after - j.lap.before;
+        // The same record per track: wing and gearing answers do not carry from one circuit to another (see advisor.js).
+        const tk = U.slug(p.after.track || ''), et = e.tracks[tk] || (e.tracks[tk] = { key: c.key, title: c.title, role: c.role, axle: c.axle || null, dir: c.dir, faster: 0, slower: 0, same: 0, net: 0, n: 0, trials: [] });
+        const trial = { when: p.after.recordedAt || 0, track: p.after.track, word, secs, shared: j.changes.length - 1, from: c.from, to: c.to };
+        for (const x of [e, et]) { if (word === 'faster' || word === 'slower' || word === 'same') { x[word] += w; x.n++; if (word !== 'same') x.net += w * secs; } x.trials.push(trial); }
+      }
       for (const c of j.changes) {
         if (c.cause === 'unmeasured' || c.cause === 'notSeen') continue;
         // A change that was not aimed at anything is only counted when it was the only change,
@@ -434,7 +477,18 @@
     for (const g of lapGains) relay.push({ kind: 'lap', when: g.when, confidence: 'low', text: g.title + ' on its own: lap ' + Math.abs(g.rel * 100).toFixed(2) + '% faster at ' + g.track + '.' });
     const order = { new: 0, works: 1, size: 2, fails: 3, mixed: 4, lap: 5 };
     relay.sort((a, b) => order[a.kind] - order[b.kind] || b.when - a.when);
-    return { stats, links: live, relay, judged };
+    for (const e of lapEv.values()) {
+      if (AD().TRACK_BOUND[e.role]) continue; // wing and gearing: said per track on the advice tab, not as a rule for the car
+      const lead = e.faster - e.slower, last = e.trials[e.trials.length - 1];
+      // The same test the advice uses (advisor.js): a lead of one, the seconds agreeing with it, the latest result not against it.
+      if (Math.abs(lead) < 1 || (lead > 0) !== (e.net < 0) || (lead > 0 ? last.word === 'slower' : last.word === 'faster')) continue;
+      const per = Math.abs(e.net) / Math.max(1e-9, e.faster + e.slower);
+      relay.push({ kind: lead > 0 ? 'works' : 'fails', when: last.when, confidence: e.trials.every((t) => !t.shared) ? sure(e.n, true) : 'low',
+        text: e.title + ': followed by ' + (lead > 0 ? 'faster' : 'slower') + ' laps on this car (' + sec(per) + ' a lap, ' + runs(e.n) + (e.trials.some((t) => t.shared) ? ', with other changes' : '') + '). '
+          + (lead > 0 ? 'The opposite is left out unless the problem it answers is measured to cost time.' : 'Left out unless the problem it answers is measured to cost time.') });
+    }
+    relay.sort((a, b) => order[a.kind] - order[b.kind] || b.when - a.when);
+    return { stats, links: live, relay, judged, lapEvidence: lapEv };
   }
 
   /* Kept for callers that only want the tallies. */

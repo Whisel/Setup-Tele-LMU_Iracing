@@ -76,7 +76,7 @@
     ['abs', /antilock|abssetting|\babs\b/],
     ['engineBraking', /enginebrak/],
     ['finalDrive', /finaldrive|gear_final|final drive/],
-    ['gear', /\bgear\d|gear\dsetting|gearstack|sixthgear|fifthgear|ratioset/],
+    ['gear', /\bgear\d|gear\dsetting|gearstack|(first|second|third|fourth|fifth|sixth|seventh)gear|gearratio(?!s\/speedin)|ratioset/],
     ['fuel', /fuel/],
     ['wedge', /wedge|trackbar/],
   ];

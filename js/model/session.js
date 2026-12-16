@@ -147,7 +147,7 @@
       trackConfig: wk.TrackConfigName && wk.TrackConfigName !== 'N/A' ? wk.TrackConfigName : '',
       car: drv.CarScreenName || drv.CarPath || 'Unknown car', carClass: drv.CarClassShortName || '', driver: drv.UserName || '',
       sessionType: sessType, recordedAt: ibt.header.startDate ? ibt.header.startDate * 1000 : (file && file.lastModified) || Date.now(),
-      trackLenHint: trackLen, maxRpm: parseFloat(di.DriverCarRedLine) || null, steerUnit: 'deg',
+      trackLenHint: trackLen, maxRpm: parseFloat(di.DriverCarRedLine) || null, shiftRpm: parseFloat(di.DriverCarSLShiftRPM) || null, gears: parseInt(di.DriverCarGearNumForward, 10) || null, steerUnit: 'deg',
       setupName: di.DriverSetupName || '', airTemp: wk.TrackAirTemp || '', trackTemp: wk.TrackSurfaceTemp || '',
       tyreLive: surfLive,
       tyreNote: surfLive ? 'Tyre surface temperatures, which iRacing records all the way round the lap. Pressures and wear only refresh in the pits.'

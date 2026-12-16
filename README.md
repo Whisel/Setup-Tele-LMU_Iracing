@@ -279,7 +279,7 @@ setup that was on the car.
   fast-corner problem is usually aerodynamic.
 - **Other checks**, used when the file has the channel: wheel speeds (locking, wheelspin),
   traction-control activity, throttle lifts on exit, tyre temperature spread across the
-  tread, ride height, brake temperatures, and time on the rev limiter in top gear.
+  tread, ride height, brake temperatures, and the gearing (see "Gearing").
 - **Suggestions** are ordered most useful first. Where the sim stores a setting as a step
   number (most LMU settings), the app tells you how many steps to move rather than
   inventing a value.
@@ -752,7 +752,94 @@ The camber and pressure checks (inner versus outer edge, middle versus edges) ar
 for carcass readings. For iRacing they now use the pit readings after the run instead of
 the last value in the file; with no pit reading they are left out rather than guessed.
 
+## Your lap times are weighed against the rules
+
+Three checks sit between a measured problem and a suggested change. Each exists because a
+general setup rule can be wrong for a particular car: a low-powered car with an open
+differential is quick when it is kept turning with a little slide, and "curing" that slide
+can make it slower.
+
+- **Does it cost time on these laps?** For every balance finding the app compares your own
+  clean laps corner by corner: is the corner slower on the laps where the car understeered
+  or slid more there? Fuel load is taken out first. The finding is then tagged:
+  *costs time* (ranked up), *no link to lap time* (ranked down), or *not shown to cost
+  time*, when the laps with more of it are the quicker ones. Cures for the last kind stay in
+  the list but go last, are not ticked, and say "only if it is hard to drive". The slide is
+  also protected less by the side-effect check, so it stops blocking changes elsewhere. If
+  you say you felt it under "What you felt", it is treated as a problem like any other. The
+  test needs six clean laps; with fewer the finding is ranked as before.
+- **What followed each change you made?** Every change between two runs of the same car is
+  kept with what the lap time did next, whatever the change was for. A change made alone
+  counts one; made with one other, a half; with two others, a third. The typical lap has to
+  move by more than the usual lap-to-lap scatter before anything is counted.
+  - Counts adding up to one or more, with a net gain: the **opposite** change is left out
+    ("Left out on purpose", with the figures), and one more step of the change is offered
+    as an experiment, unless a problem found on these laps asks for the opposite.
+  - The same for a change that was followed by slower laps: it is not offered again.
+  - A half: the change is still offered, tagged "against your lap record" and not ticked.
+  - A change is never left out on the lap record when the problem it answers is measured to
+    cost time on these laps, when you felt the problem, or when it is not a balance trade
+    (a floor hitting the ground still gets raised).
+  - The latest result counts most: once a step in one direction is followed by slower laps,
+    that direction no longer counts as having paid. When both directions paid (you were
+    still finding time), the record says nothing and the rules stand.
+  - Wing and gearing records count only at the track they were made at.
+- **Fuel between runs.** A lighter car is quicker whatever the setup. On the clean laps of
+  the real recordings a litre was worth 0.027% of the lap (Ligier P320) and 0.025% (FIA F4);
+  the BMW hybrid showed no slope. The app takes 0.03% per litre off the comparison in the
+  direction it acts: a run that was heavier and still quicker is a gain, and a lighter run
+  has to beat what the fuel alone would give.
+
+What to keep in mind: "followed by faster laps" is not proof the change caused it. You also
+get quicker as you learn a track, and the track itself changes. The same goes for "your
+quicker laps have more of it": the laps where you push harder are both quicker and looser.
+That is why neither removes a cure for something measured to cost time.
+
+## Gearing
+
+The rule: gear the car so top gear is near the top of its revs at the fastest point of the
+lap. A track without a long straight wants shorter gearing, a track with one wants longer.
+
+The Setup advice tab shows the reading under "Gearing": the speed, gear and revs at the
+fastest point, as a share of where you change up in the lower gears, and a table of each
+gear's share of the lap, revs at full throttle and top speed. Your own change-up point is
+used because the sims' figures are not reliable for this: iRacing's shift light comes on
+early and Le Mans Ultimate's "maximum revs" can be far above where the engine is used.
+
+| Reading | Suggestion |
+| :- | :- |
+| Top gear under 90% of your change-up revs at the fastest point | Shorter final drive or ratios |
+| The car's highest gear is never used, and the gear below is not run out of revs | Shorter final drive or ratios |
+| Out of revs in the car's highest gear (2% past your change-up revs, or at the limiter) for more than 1.5% of the lap | Longer final drive or top gear |
+| Under 55% of your change-up revs at full throttle out of slow corners | Shorter low gear, or use the gear below |
+
+Out of revs in a gear that is not the car's highest is reported as a missed change, not as
+gearing. A gear stack already on "Short" is not asked to go shorter.
+
+A suggestion is only made when the setup in the recording has a final drive, gear ratios or a
+gear stack to change; otherwise the reading is shown and nothing is asked. A gearing change
+you make is learned from like any other when its direction can be read: a word ("Short",
+"Tall") or a ratio written as a decimal. Tooth counts and bare list positions are not
+guessed at.
+
 ## Known limits
+
+- **None of the above has been run on a Formula Ford recording.** The lap-time checks and
+  the gearing reading were run on three real iRacing files (Ligier JS P320, BMW M Hybrid V8,
+  FIA F4) and one Le Mans Ultimate file. How iRacing names the FF1600's gear settings in a
+  recording is not known to the app's author; if they are not recognised, the gearing
+  reading still shows but no gearing change is suggested.
+- **The lap-record rules were tested on made-up histories.** There is one recording per car
+  here, so "what followed each change" was exercised with real setups and real analyses but
+  invented earlier runs. It has not been run on a real series of sessions.
+- **"Not shown to cost time" is a statistical call, and can be wrong.** The independent
+  review found that with eight findings tested, pure noise gives at least one such call in
+  a quarter to a third of sessions at the first threshold tried; the threshold was raised and
+  the call no longer removes a cure. On the one real case (FIA F4, sliding out of slow
+  corners) the link weakens when corner minimum speed is held equal, so part of it is the
+  driver pushing harder on those laps.
+- **Lap records for everything except wing and gearing are pooled across tracks** for the
+  same car. A change that paid at one circuit counts at the next.
 
 - **The LMU lap recorder has not been run against the game.** It was built and tested
   without Le Mans Ultimate: the self-test and a made-up session played into a copy of
@@ -799,14 +886,15 @@ the last value in the file; with no pit reading they are left out rather than gu
   throttle" (three quarters of the sliding with the throttle on) and for stopping (two
   steps of one setting, three steps in all) were set from three real iRacing recordings
   and a simulation; none of this has been checked on a run of your own sessions yet.
-- **The advice is ranked by how much a problem shows, not by the lap time it costs.** On the
-  real recordings, laps with more mid-corner understeer or more sliding on the way in were
-  slower through that corner, but laps with more sliding on the way out were not (BMW, F4):
-  that is a driver on the limit as often as a problem. The app does not yet measure time lost
-  per problem.
-- **Learning from a setup change compares lap times without allowing for fuel.** Splitting one
-  real run with no setup change in two, the second half is 1.18 s a lap faster (44 L against
-  14 L) and would be read as a gain. Compare runs that start on the same fuel.
+- **A problem's cost in lap time is only measured for balance findings**, and only with six
+  clean laps or more. With few laps most findings come back "unknown" and are ranked by how
+  much they show, as before. On the three real recordings: mid-corner understeer costs time
+  on the P320, sliding on the way in costs time on the BMW, and sliding on the way out of
+  slow corners goes with quicker laps on the F4.
+- **The fuel allowance between runs is one figure for every car** (0.03% of the lap per
+  litre). Two of three real recordings support it and the third shows no fuel effect at all,
+  so it will be too small or too large for some cars.
+  Comparing runs that start on the same fuel is still the cleaner test.
 - **Rules that depend on the car** (ten of them, mostly dampers and the differential under
   power) are offered late and say so. A differential set by a coast/drive pair of ramp angles
   is not advised on: a lower angle locks more, and the app cannot tell the two apart.
@@ -855,7 +943,18 @@ did not write the code (see the routing record in `CLAUDE.md`).
   Racing School, Michelin's simulation articles and others): 75 supported, 10 that depend on the
   car, 1 wrong. The wrong one (less differential preload for understeer on exit) is corrected.
 
-Found and fixed by those checks: a reset to the pits was read as two crossings of the line (a
+On 15 December 2026 the lap-time checks and the gearing reading were reviewed the same way
+before release, by a reviewer that had not seen them written. It reproduced eight problems, all
+fixed: the lap record could leave out the cure for a problem measured to cost time and offer its
+opposite; it could count a gain smaller than the normal scatter; a hold outlasted the result
+that contradicted it; "quicker with more of it" removed cures on a correlation; the fuel
+allowance ignored direction; the gearing reading called one lap both too long and too short,
+and lost top gear behind a slow gear change; a ranking factor was stored as if the car had
+changed. Each has a test named "review N" in `tests/`. Of four more it suspected, three are
+fixed (the "out of revs" margin, the low-revs rule using the sim's maximum, gear-stack words
+read too loosely) and one is listed under Known limits (lap records pooled across tracks).
+
+Found and fixed by the 9 December checks: a reset to the pits was read as two crossings of the line (a
 fake part lap); garage readings such as spring deflection were treated as the spring setting;
 brake-bias migration, the fuel warning level and a damper slope were mistaken for the settings
 they resemble.

@@ -23,6 +23,20 @@
         cols.map((c) => { const v = r[c.key]; return h('td', { class: (c.num ? 'num ' : '') + (c.cls || '') + (r._cell && r._cell[c.key] ? ' ' + r._cell[c.key] : '') }, v instanceof Node ? v : [v == null ? '' : String(v)]); })))),
     ]));
   }
+  /* Gearing as measured: where top gear gets to at the fastest point, and each gear's use. Shown whether or not
+     the car's gearing can be changed, so the reading can be checked against the rev counter. */
+  function gearingBlock(g) {
+    if (!g || !g.fastest) return null;
+    const f = g.fastest, pct = Math.round(f.reach * 100), sp = (v) => A().speed(v).toFixed(0) + ' ' + A().speedUnit();
+    const verdict = { short: 'Too short for this track: out of revs in top gear.', unused: 'Too long for this track: gear ' + g.gears + ' is never used.',
+      long: 'Too long for this track: shorter gearing would keep the engine nearer peak power.', missed: 'Out of revs in gear ' + g.topGear + ' with gear ' + g.gears + ' never taken.',
+      ok: 'About right for this track: top gear is near the top of the revs at the fastest point.' }[g.verdict] || '';
+    return h('div', { class: 'skipped' }, [h('h3', { text: 'Gearing' }),
+      h('p', {}, ['Fastest point ' + sp(f.speed) + ' in gear ' + f.gear + ' of ' + g.gears + ' at ' + Math.round(f.rpm) + ' rpm, ' + pct + '% of where you change up (' + Math.round(g.shiftRpm) + ' rpm). ' + verdict
+        + (g.fixed ? ' This setup has no gearing to change.' : '')]),
+      more('gearing-table', 'Each gear', [table([{ key: 'gear', label: 'Gear', num: true }, { key: 'share', label: 'Share of lap', num: true }, { key: 'revs', label: 'Revs at full throttle', num: true }, { key: 'top', label: 'Fastest in gear', num: true }],
+        g.table.map((t) => ({ gear: t.gear, share: Math.round(t.share * 100) + '%', revs: t.rpmLo != null ? Math.round(t.rpmLo) + '–' + Math.round(t.rpmHi) : '', top: t.vmax ? sp(t.vmax) : '' })))])]);
+  }
   const confTag = (c) => h('span', { class: 'conf ' + c, title: 'Confidence: ' + c, 'aria-label': c + ' confidence' }, [h('i', {}), c]);
 
   /* ---------- shared: every overlaid lap, expressed on the reference lap's grid ---------- */
@@ -540,7 +554,7 @@
     if (!s.refLap) return view().appendChild(empty('No complete lap', 'Setup advice needs at least one complete lap.'));
     const { an: measured, merged: an, notes, adv } = A().analysisFor(s), sim = s.meta.sim, car = s.meta.car;
     // Ticked to start with: the app's first two that come without a known side effect, and every idea of yours that it agrees with.
-    const checked = ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => [x.key, true])));
+    const checked = ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict && !x.lapAgainst).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => [x.key, true])));
     const again = () => { ui().contestOpen = null; ui().adviceChecked = null; render(); };
 
     view().appendChild(feelPanel(s, an, notes, adv));
@@ -555,6 +569,9 @@
       else if (x.insteadOf) tags.push(['warn', 'Instead of: ' + x.insteadOf]);
       if (x.yours) tags.push(x.ideaVerdict === 'try' ? ['warn', 'Your idea: worth one run'] : ['good', 'Your idea']);
       if (x.learned) tags.push(['good', 'Learned on this car']);
+      if (x.lapProven) tags.push(['good', x.lapProven]);
+      if (x.lapAgainst) tags.push(['warn', 'Against your lap record: ' + x.lapAgainst + '. Offered because the problem is measured or felt.']);
+      if (x.doubt) tags.push(['warn', 'Only if it is hard to drive: your quicker laps have more of this']);
       if (x.rearFirst) tags.push(['warn', 'After the rear is settled: the rear slides on this car']);
       if (x.undo) tags.push(['warn', 'Takes back an earlier change']);
       if (x.sideEffect) tags.push(['warn', 'Side effect: ' + x.sideEffect]);
@@ -617,7 +634,7 @@
       heldBlock,
       adv.exhausted && adv.exhausted.length ? h('div', { class: 'skipped' }, [h('h3', { text: 'No setup route left: drive around it' }),
         h('ul', { class: 'plain' }, adv.exhausted.map((e) => h('li', {}, [h('b', { text: e.finding + ': ' }), (e.why ? e.why + ' ' : '') + (e.tips.length ? e.tips.slice(0, 2).join(' ')
-          : e.held ? 'every change for this would make another part of the corner worse.' : 'allow one of the contested changes again.')]))),
+          : e.held ? 'every change for this is left out above, for the reasons given there.' : 'allow one of the contested changes again.')]))),
         h('button', { class: 'link', type: 'button', text: 'Open driving technique', onclick: () => { A().state.tab = 'technique'; A().renderAll(); } })]) : null,
       s.setup && adv.suggestions.length ? h('div', { class: 'actions' }, [nameIn, h('button', { class: 'btn', type: 'button', text: 'Save ticked changes as a new setup', onclick: async () => {
         const picked = adv.suggestions.filter((x) => checked[x.key]);
@@ -663,7 +680,9 @@
       an.findings.length ? h('div', { class: 'findings compact' }, an.findings.map((f) => h('article', { class: 'finding' }, [
         h('div', { class: 'finding-head' }, [h('h3', { text: f.title }), f.felt ? h('span', { class: 'tag-you', text: 'You felt' }) : f.agreed ? h('span', { class: 'tag-you', text: 'Measured and felt' }) : null, f.whenText ? h('span', { class: 'tag-when', text: f.whenText }) : null, confTag(f.confidence)]),
         h('p', {}, [f.detail + ' ', f.causeText ? f.causeText + ' ' : '', h('span', { class: 'evidence', text: f.evidence })]),
+        f.costText && !f.felt && !f.agreed ? h('p', { class: 'tags' }, [h('span', { class: 'tag ' + (f.cost.verdict === 'costs' ? 'bad' : 'good'), text: f.costText })]) : null,
       ]))) : h('p', { class: 'empty', text: 'Nothing stands out in these laps.' }),
+      gearingBlock(measured.gearing),
       an.setAside && an.setAside.length ? h('div', { class: 'skipped' }, [h('h3', { text: 'Set aside: you felt otherwise' }),
         h('ul', { class: 'plain' }, an.setAside.map((f) => h('li', {}, [h('b', { text: f.title + ' (telemetry): ' }), 'you felt ' + lower(f.because.title) + '. Your feel is used.'])))]) : null,
       an.notes.length ? h('ul', { class: 'notes' }, an.notes.map((n) => h('li', { text: n }))) : null,

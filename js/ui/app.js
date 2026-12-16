@@ -130,7 +130,8 @@
     const goal = goalFor(session);
     if (!state.analysis.has(session.id) || state.analysis.get(session.id).goal !== goal) {
       const c = stintFor(session);
-      state.analysis.set(session.id, STA.stint.apply(STA.handling.analyse(session, STA.stint.lapsFor(session, c, goal)), c, goal));
+      // handling: what shows. stint: at which end of the run. cost: whether it costs lap time on these laps.
+      state.analysis.set(session.id, STA.cost.apply(session, STA.stint.apply(STA.handling.analyse(session, STA.stint.lapsFor(session, c, goal)), c, goal)));
     }
     const an = state.analysis.get(session.id);
     const sim = session.meta.sim, car = session.meta.car;
@@ -142,7 +143,7 @@
     // This session's best lap as a pace profile: where the lap time is spent.
     if (!an.pace) an.pace = STA.pace.profile(session, an.balance ? an.balance.gmax : null) || {};
     const pace = an.pace.t ? { shares: STA.pace.shares(an.pace), track: session.trackName, when: session.meta.recordedAt } : null;
-    return { an, merged, notes, outcomes, know, pace, adv: STA.advisor.advise(merged, session.setup, { ideas: notes.ideas, pace, learned: know.links, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes }) };
+    return { an, merged, notes, outcomes, know, pace, adv: STA.advisor.advise(merged, session.setup, { ideas: notes.ideas, pace, learned: know.links, lapEvidence: know.lapEvidence, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes }) };
   }
 
   /* Driving-technique analysis, cached per session. */
