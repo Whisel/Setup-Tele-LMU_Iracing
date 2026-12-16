@@ -119,7 +119,7 @@
       lines[0].colors = Array.from(g.throttle, (v, i) => (v !== v ? 'transparent' : g.brake[i] > 0.05 ? brk : v > 0.2 ? thr : coast));
       legend.push({ swatches: [[thr, 'On throttle'], [brk, 'Braking'], [coast, 'Coasting']], label: 'Lap ' + R + ' pedals' });
     } else if (mode === 'tyres') {
-      const s = p.a.session, tm = STA.tyres.modeOf(s), win = STA.tyres.windowFor(s.meta.sim, s.meta.car);
+      const s = p.a.session, tm = STA.tyres.modeOf(s), win = STA.tyres.windowFor(s.meta.sim, s.meta.car, s.meta.carClass);
       const which = ui().tyreWheel == null ? 'hot' : ui().tyreWheel;
       const lm = STA.tyres.lapMap(g, which, tm, win), cols = tyreColours();
       lines[0].colors = Array.from(lm.cls, (k, i) => (g.speed[i] !== g.speed[i] ? 'transparent' : cols[k + 2]));
@@ -247,9 +247,9 @@
     const sel = h('select', { onchange: (ev) => { ui().mapMode = ev.target.value; render(); } }, modes.map(([v, t]) => h('option', { value: v, selected: v === useMode, disabled: v === 'gain' && !p.b, text: t })));
     const wheelSel = useMode === 'tyres' ? h('label', { class: 'mini' }, ['Tyre ', h('select', { onchange: (ev) => { ui().tyreWheel = ev.target.value === 'hot' ? 'hot' : +ev.target.value; render(); } },
       [['hot', 'Hottest at each point']].concat(STA.WHEELS.map((w, i) => [i, STA.tyres.WHEEL_TEXT[w].replace(/^./, (c) => c.toUpperCase())])).map(([v, t]) => h('option', { value: v, selected: String(v) === String(ui().tyreWheel == null ? 'hot' : ui().tyreWheel), text: t })))]) : null;
-    const tw = STA.tyres.windowFor(p.a.session.meta.sim, p.a.session.meta.car);
+    const tw = STA.tyres.windowFor(p.a.session.meta.sim, p.a.session.meta.car, p.a.session.meta.carClass);
     const tyreHint = useMode !== 'tyres' ? null : h('p', { class: 'hint', text: tm === 'window'
-      ? 'Window ' + tw.lo + '–' + tw.hi + ' °C' + (tw.mine ? ', the one you set for this car.' : ', a general guide. Set the window for this car on the Driving technique tab.') + ' Le Mans Ultimate\'s tyre temperatures change slowly, so short spikes do not show.'
+      ? 'Window ' + tw.lo + '–' + tw.hi + ' °C' + (tw.mine ? ', the one you set for this car.' : ', ' + STA.tyres.sourceText(tw) + '. Set your own for this car on the Driving technique tab.') + ' Le Mans Ultimate\'s tyre temperatures change slowly, so short spikes do not show.'
       : 'iRacing\'s surface temperatures read well under the readings it takes in the pits, so each tyre is compared with its own average over the lap: red is where it heats up. Whether the tyres sit in their window is on the Driving technique tab.' });
     let map = null;
     view().appendChild(h('section', { class: 'panel map-full' }, [
@@ -1117,7 +1117,7 @@
     const cap = (t) => String(t).replace(/^./, (c) => c.toUpperCase());
     const name = (w) => cap(T.WHEEL_TEXT[W[w]]);
     const again = () => { A().state.analysis.delete(s.id); render(); };
-    const f = ui().tyreForm || (ui().tyreForm = {});
+    const f = ui().tyreForm || (ui().tyreForm = {}), pub = T.published(sim, car, s.meta.carClass);
     const lo = h('input', { type: 'number', class: 'text num-in', min: 20, max: 200, step: 1, value: f.lo != null ? f.lo : win.lo, 'aria-label': 'Lowest working temperature, °C', oninput: (ev) => { f.lo = ev.target.value; } });
     const hi = h('input', { type: 'number', class: 'text num-in', min: 30, max: 240, step: 1, value: f.hi != null ? f.hi : win.hi, 'aria-label': 'Highest working temperature, °C', oninput: (ev) => { f.hi = ev.target.value; } });
     const msg = h('span', { class: 'hint' });
@@ -1125,8 +1125,9 @@
       h('button', { class: 'btn', type: 'button', text: 'Save window', onclick: () => {
         if (STA.library.tyreWindow.set(sim, car, lo.value, hi.value)) { ui().tyreForm = {}; again(); } else msg.textContent = 'Enter a lower and a higher temperature, for example 80 and 100.';
       } }),
-      win.mine ? h('button', { class: 'link', type: 'button', text: 'Use the general guide (' + T.DEFAULT.lo + '–' + T.DEFAULT.hi + ' °C)', onclick: () => { STA.library.tyreWindow.clear(sim, car); ui().tyreForm = {}; again(); } }) : null, msg]);
+      win.mine ? h('button', { class: 'link', type: 'button', text: pub ? 'Use the published window (' + pub.lo + '–' + pub.hi + ' °C)' : 'Use the general guide (' + T.DEFAULT.lo + '–' + T.DEFAULT.hi + ' °C)', onclick: () => { STA.library.tyreWindow.clear(sim, car); ui().tyreForm = {}; again(); } }) : null, msg]);
     const winText = win.mine ? 'Your window for this car: ' + win.lo + '–' + win.hi + ' °C.'
+      : win.pub ? 'Using ' + win.lo + '–' + win.hi + ' °C, ' + T.sourceText(win) + '. Set your own if the pit menu shows a different ideal temperature for your compound.'
       : 'Using a general guide of ' + win.lo + '–' + win.hi + ' °C. The right window depends on the car and compound' + (sim === 'lmu' ? '; Le Mans Ultimate shows the ideal temperature for each compound in the pit menu.' : '.');
 
     // How the tyres sit against the window

@@ -777,10 +777,24 @@ The two sims record tyre temperatures differently, so the colours mean different
 
 **On the Driving technique tab**, the *Tyre temperatures* panel has:
 
-- **The working window for the car.** 80–100 °C is a general guide (published windows run
-  from about 80–90 °C for GT3 to 85–105 °C for other iRacing cars). Set the real one per car;
-  in LMU the pit menu shows the ideal temperature for each compound. The window you set is
-  kept with the car's limits and goes into the export.
+- **The working window for the car.** The app uses, in this order: the window you set for
+  the car, a published window for the car or class, and a general guide of 80–100 °C. The
+  panel says which one is in use. The window you set is kept with the car's limits and goes
+  into the export; in LMU the pit menu shows the ideal temperature for each compound.
+
+  Published windows were searched for in December 2026, for every class in both sims:
+
+  | Sim | Car or class | Default | Why |
+  | :- | :- | :- | :- |
+  | LMU | LMP3 | 85–95 °C | [Studio 397's LMP3 Quick Setup Guide](https://lemansultimate.com/?p=3955) (22 December 2025) gives this window for the Ligier and the Ginetta. It does not name a compound or say which temperature it means. |
+  | LMU | Hypercar, LMP2, LMGT3, GTE | 80–100 °C, general guide | No published figure found. The game holds an optimal temperature for the fitted tyre in its shared memory (`mOptimalTemp`, with the compound, in the wheel data the recorder already reads); recording it would give the exact figure per car and compound. Not built: it is a recorder change that cannot be tested here. |
+  | iRacing | GT3 | 80–100 °C, general guide | Coaching sites give 80–90 °C ([Coach Dave Academy](https://coachdaveacademy.com/tutorials/understanding-tire-pressures-in-iracing/), last updated April 2025) and 85–105 °C ([SimRacingCockpit](https://simracingcockpit.gg/the-science-of-tyre-warming-in-iracing-testing-shows-braking-beats-weaving/), October 2025). They disagree, and both are for readings on track, not the pit readings the app judges by. |
+  | iRacing | every other car | 80–100 °C, general guide | No published figure found. Nine iRacing manuals were opened (among them the Audi R8 GT3, Porsche 718 GT4, Super Formula Lights and SF23); none states a target temperature, only how to compare the readings with each other. |
+
+  For scale, the pit readings in the owner's own recordings: Ray FF1600 62–89 °C (median 74,
+  19 runs), Super Formula Lights 71–83 °C (median 76, 8 runs), SF23 65–104 °C (median 92,
+  18 runs), Aston Martin Valkyrie 88–94 °C (2 runs). These are what the tyres reached, not
+  what is optimal, and are not used as defaults.
 - **Against the window.** LMU: each tyre's average over the analysed laps and the share of
   the lap spent under, in and over the window. iRacing: the carcass readings taken in the
   pits after the run, per edge, against the window. Stop in your pit box after a run so
@@ -969,7 +983,10 @@ guessed at.
   between the two was measured on one car (FIA F4 at Tsukuba, two runs with pit readings);
   the other two real files had no pit reading after driving. The relative map colours do
   not depend on that gap, but the warm-up in iRacing is "settled", not "in the window".
-- **Tyre windows** are a general guide until you set one per car. The hot-spot thresholds
+- **Tyre windows** are a general guide until you set one per car, except LMU's LMP3 class
+  (see "Tyre temperatures"). The class text LMU writes for LMP3 has not been seen in a
+  recording, so that default is matched on "LMP3", "P3" and the two car names, and has not
+  been checked on a real LMP3 run. The hot-spot thresholds
   (a corner 8 °C hotter than that tyre's typical corner, and at least 12 °C over its lap
   average) were set from three real iRacing files, not tuned per car.
 - **LMU car names.** LMU's telemetry names the entry (team and number), not the car model,
