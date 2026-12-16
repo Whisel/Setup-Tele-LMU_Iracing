@@ -260,7 +260,7 @@
     const box = $('recorder'); if (!box) return;
     box.innerHTML = '';
     const R = STA.recorder, cfg = R.settings(), st = R.state, d = R.describe(cfg, st), s = st.status || {};
-    const act = async (cmd) => { try { const r = await R.command(cmd); if (r && r.ok === false && r.message) say('warn', 'Recorder: ' + r.message + '.'); } catch (e) { say('error', 'The recorder did not answer. Is it still running?'); } };
+    const act = async (cmd) => { try { const r = await R.command(cmd); if (r && r.ok === false && r.message) say('warn', 'Recorder: ' + r.message + '.'); } catch (e) { say('error', 'The recorder did not answer. Check that it is still running, then try again.'); } };
     box.appendChild(h('div', { class: 'rec-line' }, [
       h('span', { class: 'rec-dot ' + d.tone, 'aria-hidden': 'true' }),
       h('span', { class: 'rec-text', text: d.text }),
@@ -298,7 +298,7 @@
   /* Folder picked through the plain file dialog (browsers that cannot remember a folder). */
   async function addPickedFolder(fileList) {
     const f = await STA.folders.addPicked(fileList);
-    if (!f) { say('warn', 'No .ibt, .duckdb, .lmulaps or .svm files in that folder.'); return; }
+    if (!f) { say('warn', 'No .ibt, .duckdb, .lmulaps or .svm files in that folder. Choose the folder the sim saves its recordings in.'); return; }
     state.tab = 'library';
     await scanLib(true, f.id);
     renderAll();

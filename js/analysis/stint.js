@@ -127,7 +127,7 @@
     const setFuel = session.setup ? (STA.setup.byRole(session.setup, 'fuel')[0] || null) : null;
     // litres only: "4.0 gal" must not be read as 4 litres
     if (setFuel && /(^|[\d\s])(l|litres?|liters?)$/i.test(String(setFuel.raw || '').trim()) && out.fuelPerLap > 0) out.setupFuel = { litres: setFuel.num, laps: setFuel.num / out.fuelPerLap };
-    if (clean.length < 6) { out.why = 'Comparing the start of a run with the end needs at least six clean laps; this recording has ' + clean.length + '.'; return out; }
+    if (clean.length < 6) { out.why = 'This recording has ' + clean.length + (clean.length === 1 ? ' clean lap' : ' clean laps') + '; comparing the start of a run with the end needs at least six clean laps. Drive a longer run, then load it.'; return out; }
     const hi = Math.max(...fuels), lo = Math.min(...fuels);
     if (hi - lo < Math.max(3, 0.25 * hi)) { out.why = 'The fuel load hardly changes over the clean laps (' + lo.toFixed(1) + ' to ' + hi.toFixed(1) + ' L), so there is no start and end of a run to compare.'; return out; }
     const byFuel = clean.slice().sort((a, b) => b.fuel0 - a.fuel0);

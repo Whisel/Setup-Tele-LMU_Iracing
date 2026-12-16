@@ -127,14 +127,14 @@
 
   const DRIVE = {
     front: {
-      braking: 'The front is sliding or close to locking at the end of the braking. Ease off the pedal more gradually as you turn in.',
-      mid: 'The front is scrubbing through the middle of the corner. Arrive a little slower and use less steering until the front bites.',
-      exit: 'The front is being dragged wide on the way out. Unwind the steering as you add throttle.',
+      braking: 'Ease off the pedal more gradually as you turn in: the front is sliding or close to locking at the end of the braking.',
+      mid: 'Arrive a little slower and use less steering until the front bites: the front is scrubbing through the middle of the corner.',
+      exit: 'Unwind the steering as you add throttle: the front is being dragged wide on the way out.',
     },
     rear: {
-      braking: 'The rear is moving around under braking. Brake a little straighter and blip the downshifts so the rear wheels do not lock.',
-      mid: 'The rear is sliding through the middle of the corner. Keep the car settled: steady throttle, no sudden lift.',
-      exit: 'The rear is spinning up or sliding as you go back to the throttle. Squeeze the throttle in more gradually, or short-shift.',
+      braking: 'Brake a little straighter and blip the downshifts so the rear wheels do not lock: the rear is moving around under braking.',
+      mid: 'Keep the car settled with a steady throttle and no sudden lift: the rear is sliding through the middle of the corner.',
+      exit: 'Squeeze the throttle in more gradually, or short-shift: the rear is spinning up or sliding as you go back to the throttle.',
     },
   };
   function driveTip(spot) { return DRIVE[spot.w < 2 ? 'front' : 'rear'][spot.phase]; }

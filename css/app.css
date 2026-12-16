@@ -354,3 +354,24 @@ ol.steps li { margin: 0 0 8px; max-width: 75ch; line-height: 1.5; }
 .goal-bar .seg[disabled] { opacity: 0.45; cursor: default; }
 .tag-when { font-size: 11.5px; color: var(--ink-2); border: 1px solid var(--border-strong); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
 
+
+/* Setup advice and Driving technique: where you are, what to do next, everything else closed */
+.panel.state { gap: 6px; }
+.where { color: var(--ink-2); }
+.where b { color: var(--ink); }
+.last-change .result { border-left: 3px solid var(--muted); padding-left: 8px; color: var(--ink); font-weight: 600; }
+.last-change .result.win { border-left-color: var(--good); }
+.last-change .result.loss { border-left-color: var(--crit); }
+.last-change .changed { padding-left: 11px; font-size: 13px; color: var(--ink-2); }
+.suggestion h3 .from { font-weight: 400; color: var(--ink-2); }
+.finding-head .rank { font-size: 18px; line-height: 1; }
+.finish { color: var(--ink); font-weight: 600; margin-top: 4px; }
+.panel.tell { padding-top: 10px; padding-bottom: 10px; }
+.panel > details.more.tell-more > summary { font-family: var(--font-ui); font-size: 14px; font-weight: 400; color: var(--ink-2); }
+.tell-more > summary .btn { display: inline-block; margin-left: 4px; }
+.panel.sections { gap: 0; padding-top: 2px; padding-bottom: 2px; }
+.panel.sections > details.more { margin: 0; padding: 10px 0; border-top: 1px solid var(--border); }
+.panel.sections > details.more:first-child { border-top: 0; }
+.panel.sections > details.more > summary { font-size: 15px; }
+.panel.sections .skipped { margin-top: 12px; }
+.panel.sections .skipped:first-of-type, .panel.sections details > .hint:first-of-type { margin-top: 0; }

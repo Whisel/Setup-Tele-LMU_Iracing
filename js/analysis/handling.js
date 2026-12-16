@@ -60,7 +60,7 @@
     const laps = pickLaps(session, lapIdxs);
     const out = { laps: laps.map((l) => l.idx), lapNums: laps.map((l) => l.num), findings: [], balance: null, wheels: null, tyres: null, ride: null, brakes: null, gearing: null, notes: [] };
     if (!laps.length || !session.corners.length) {
-      out.notes.push('Setup advice needs at least one complete lap with detectable corners.');
+      out.notes.push('No complete lap with corners the app can find. Drive one full lap that does not pass through the pits, then load the run.');
       return out;
     }
     const grids = laps.map((l) => S().lapGrid(session, l));
@@ -428,7 +428,7 @@
             if (live && f.confidence === 'medium') f.confidence = 'high';
           }
         }
-      } else out.notes.push('Tyres were not up to temperature in these laps, so tyre-based advice is left out.');
+      } else out.notes.push('Tyres were not up to temperature in these laps, so tyre-based advice is left out. Drive a longer run so the tyres warm up, then load it.');
       if (info) for (const f of STA.tyres.findings(info)) out.findings.push(f);
     }
 
