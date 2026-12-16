@@ -358,8 +358,13 @@
     // Track length = typical distance between two crossings.
     const lens = [];
     for (let k = 1; k < marks.length; k++) lens.push(marks[k].d - marks[k - 1].d);
-    let L = lens.length ? U.median(lens) : null;
-    if (!L || !(L > 100)) L = s.meta.trackLenHint || (U.minMax(ch.distU)[1] - U.minMax(ch.distU)[0]) || 1000;
+    // When the file states the track length, only gaps close to it are laps: a tow or a reset to the pits puts a
+    // crossing in the middle of one, and the median of [half a lap, a lap] is neither. (A 13.6 km Le Mans lap the
+    // sim had timed was thrown out that way: the two gaps were 6927 m and 13554 m.)
+    const hint = s.meta.trackLenHint > 100 ? s.meta.trackLenHint : null;
+    const usable = hint ? lens.filter((x) => Math.abs(x - hint) <= Math.max(30, 0.02 * hint)) : lens;
+    let L = usable.length ? U.median(usable) : hint;
+    if (!L || !(L > 100)) L = (U.minMax(ch.distU)[1] - U.minMax(ch.distU)[0]) || 1000;
     s.trackLen = L;
 
     spans.forEach((sp, k) => {

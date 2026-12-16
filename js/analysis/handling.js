@@ -332,15 +332,25 @@
 
     /* ---------- wheel speeds: locking and wheelspin ---------- */
     if (grids[0].wheelSpeed) {
-      let brakeN = 0, fLock = 0, rLock = 0, powN = 0, rSpin = 0, fSpin = 0, absOn = 0;
+      /* A locked wheel says something about the brake balance when both wheels of an axle lock, or one does while the
+         car is not turning hard. One wheel slowing while it is, is the inside, unloaded wheel, and is counted apart.
+         "Turning hard" differs by axle, because braking loads the front and unloads the rear:
+           rear   0.3 g or more. The rear is already light under braking, so a little cornering lifts the inside wheel.
+                  On the owner's FF1600 runs over 90% of "rear locking" was that wheel; it stayed at 13–18% of hard
+                  braking through three steps of brake bias forward while the laps got quicker.
+           front  0.8 g or more. The front carries the braking, so a front wheel that stops at 0.3–0.8 g is being
+                  asked for more than it has: on the same car one front wheel was slow for 20% of hard braking,
+                  most of it in that range, and that is locking. */
+      let brakeN = 0, fLock = 0, rLock = 0, fIn = 0, rIn = 0, powN = 0, rSpin = 0, fSpin = 0, absOn = 0;
       for (const g of grids) {
         const w = g.wheelSpeed;
         for (let i = 0; i < g.n; i++) {
           const v = g.speed[i]; if (!(v > 12)) continue;
           if (g.brake[i] > 0.3) {
             brakeN++;
-            if (Math.min(w[0][i], w[1][i]) < 0.86 * v) fLock++;
-            if (Math.min(w[2][i], w[3][i]) < 0.86 * v) rLock++;
+            const lat = g.latG ? Math.abs(g.latG[i]) : 0;
+            if (Math.max(w[0][i], w[1][i]) < 0.86 * v || (lat < 0.8 && Math.min(w[0][i], w[1][i]) < 0.86 * v)) fLock++; else if (Math.min(w[0][i], w[1][i]) < 0.86 * v) fIn++;
+            if (Math.max(w[2][i], w[3][i]) < 0.86 * v || (lat < 0.3 && Math.min(w[2][i], w[3][i]) < 0.86 * v)) rLock++; else if (Math.min(w[2][i], w[3][i]) < 0.86 * v) rIn++;
             if (g.abs && g.abs[i] > 0.5) absOn++;
           } else if (g.throttle[i] > 0.5 && g.speed[i] < 55) {
             powN++;
@@ -350,12 +360,18 @@
         }
       }
       out.wheels = { frontLock: brakeN ? fLock / brakeN : 0, rearLock: brakeN ? rLock / brakeN : 0, rearSpin: powN ? rSpin / powN : 0,
-        frontSpin: powN ? fSpin / powN : 0, absShare: brakeN && grids[0].abs ? absOn / brakeN : null };
+        frontSpin: powN ? fSpin / powN : 0, absShare: brakeN && grids[0].abs ? absOn / brakeN : null,
+        frontInside: brakeN ? fIn / brakeN : 0, rearInside: brakeN ? rIn / brakeN : 0 };
+      for (const [share, end] of [[out.wheels.rearInside, 'rear'], [out.wheels.frontInside, 'front']]) {
+        if (share >= 0.05) out.notes.push('The inside ' + end + ' wheel slows or stops for ' + (share * 100).toFixed(0) + '% of hard braking while the car is turning in hard. That is the unloaded wheel and may not be the brake balance, so it is not counted as ' + end + ' locking. Releasing the brake a little earlier on the way in reduces it.');
+      }
       const W = out.wheels;
-      if (W.frontLock > 0.04 && W.frontLock > W.rearLock * 1.5) out.findings.push({ id: 'front-lock', kind: 'frontLock', area: 'Braking', title: 'Front wheels locking',
-        detail: 'A front wheel runs 14%+ slower than the car for ' + (W.frontLock * 100).toFixed(1) + '% of hard braking.', evidence: 'Wheel speeds, ' + lapWord + '.', severity: U.clamp(W.frontLock / 0.15, 0.2, 1), confidence: conf(laps.length) });
+      // Whichever axle locks more is the finding (one or the other: with a margin between them, 6.8% front against
+      // 4.7% rear raised neither).
+      if (W.frontLock > 0.04 && W.frontLock > W.rearLock) out.findings.push({ id: 'front-lock', kind: 'frontLock', area: 'Braking', title: 'Front wheels locking',
+        detail: 'Both front wheels, or one while the car is not turning hard, run 14%+ slower than the car for ' + (W.frontLock * 100).toFixed(1) + '% of hard braking.', evidence: 'Wheel speeds, ' + lapWord + '.', severity: U.clamp(W.frontLock / 0.15, 0.2, 1), confidence: conf(laps.length) });
       if (W.rearLock > 0.03 && W.rearLock >= W.frontLock) out.findings.push({ id: 'rear-lock', kind: 'rearLock', area: 'Braking', title: 'Rear wheels locking',
-        detail: 'A rear wheel runs 14%+ slower than the car for ' + (W.rearLock * 100).toFixed(1) + '% of hard braking.', evidence: 'Wheel speeds, ' + lapWord + '.', severity: U.clamp(W.rearLock / 0.1, 0.3, 1), confidence: conf(laps.length) });
+        detail: 'Both rear wheels, or one while the car is barely turning, run 14%+ slower than the car for ' + (W.rearLock * 100).toFixed(1) + '% of hard braking.', evidence: 'Wheel speeds, ' + lapWord + '.', severity: U.clamp(W.rearLock / 0.1, 0.3, 1), confidence: conf(laps.length) });
       const spin = Math.max(W.rearSpin, W.frontSpin), axle = W.rearSpin >= W.frontSpin ? 'rear' : 'front';
       if (spin > 0.05) out.findings.push({ id: 'wheelspin', kind: 'wheelspin', axle, area: 'Traction', title: (axle === 'rear' ? 'Rear' : 'Front') + ' wheelspin under power',
         detail: 'Driven wheels run 6%+ faster than the other axle for ' + (spin * 100).toFixed(1) + '% of low-speed acceleration.', evidence: 'Wheel speeds, ' + lapWord + '.', severity: U.clamp(spin / 0.2, 0.2, 1), confidence: conf(laps.length) });

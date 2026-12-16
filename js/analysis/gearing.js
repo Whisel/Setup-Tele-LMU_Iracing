@@ -10,7 +10,7 @@
                      got in that gear against the shift point
      gearUnused      the highest gear the car has is never selected, and the
                      gear below it is not run out of revs                       -> shorten
-     gearLong        top gear is still well short of the shift point there     -> shorten
+     gearLong        top gear is still below the power band there               -> shorten
      limiter         out of revs in the car's highest gear                      -> lengthen
      gearBog         revs fall far below the power band out of slow corners     -> shorter low gears, or a lower gear
 
@@ -83,17 +83,24 @@
     if (ends.length) {
       const gearAt = U.median(ends.map((e) => e.gear)), rpmAt = U.median(ends.map((e) => e.rpm)), vAt = U.median(ends.map((e) => e.v));
       out.fastest = { gear: Math.round(gearAt), rpm: rpmAt, speed: vAt, reach: rpmAt / shift };
+      /* Too long means top gear never gets into the power band. Where that starts is taken as the lower of 90% of
+         the driver's change-up revs and, in iRacing, just under the revs at which the sim's shift lights say to change.
+         The second matters on an engine revved well past its power peak between widely spaced gears: the FF1600 is
+         changed up at about 7000 rpm, its lights say 6000, and top gear at 6000 at the end of the straight is in the
+         band (the owner tried the short stack at Tsukuba from there and went back). */
+      const sim = session.meta.shiftRpm, band = Math.min(LONG * shift, sim && sim > 0.6 * max && sim <= max ? 0.97 * sim : Infinity);
+      out.band = band;
       const where = 'At the fastest point of the lap (' + kmh(vAt) + ' km/h) the car is in gear ' + out.fastest.gear + ' at ' + Math.round(rpmAt) + ' rpm';
       // A gear that is never selected while the one below it is run out of revs is the driver not taking it, not long gearing.
       if (gears > top && top >= 1 && out.limiterShare < 0.005) {
         out.verdict = 'unused';
         findings.push({ id: 'gear-unused', kind: 'gearLong', area: 'Gearing', title: 'Geared too long for this track: gear ' + gears + ' is never used',
           detail: where + '. The car has ' + gears + ' gears.', evidence: 'RPM, gear and speed, ' + lapWord + '.', severity: 0.5, confidence: conf });
-      } else if (gears <= top && out.fastest.gear === top && out.fastest.reach < LONG && out.limiterShare < 0.005) {
+      } else if (gears <= top && out.fastest.gear === top && rpmAt < band && out.limiterShare < 0.005) {
         out.verdict = 'long';
         findings.push({ id: 'gear-long', kind: 'gearLong', area: 'Gearing', title: 'Geared too long for this track',
-          detail: where + ', ' + pc(out.fastest.reach) + ' of the shift point (' + Math.round(shift) + ' rpm). Top gear never gets into the top of the rev range, so the engine is short of peak power all the way down the straight.',
-          evidence: 'RPM, gear and speed, ' + lapWord + '. In a tow the car would go faster and rev higher: leave a little in hand for races.', severity: +U.clamp(0.25 + (LONG - out.fastest.reach) * 2.5, 0.25, 0.6).toFixed(3), confidence: conf });
+          detail: where + ', ' + pc(out.fastest.reach) + ' of the shift point (' + Math.round(shift) + ' rpm) and under ' + Math.round(band) + ' rpm, where the power band is taken to start. Top gear never gets into it, so the engine is short of peak power all the way down the straight.',
+          evidence: 'RPM, gear and speed, ' + lapWord + '. In a tow the car would go faster and rev higher: leave a little in hand for races.', severity: +U.clamp(0.25 + (band - rpmAt) / shift * 2.5, 0.25, 0.6).toFixed(3), confidence: conf });
       }
     }
     // "Too short" needs there to be no gear left: out of revs below the car's highest gear is a missed change.

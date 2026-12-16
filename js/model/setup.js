@@ -42,7 +42,10 @@
     ['reading', /springdefl|bardefl|deflection|\bdefl\b/],
     ['fuelWarning', /fuellowwarning|lowfuelwarning/],
     ['damperShape', /dampslope|compslope|rbdslope/],
-    ['perch', /springperch|perchoffset|torsionbarturns/],
+    // A spring gap (how far the car moves before the spring or bump rubber is reached) and a torsion-bar preload
+    // (in turns) set ride height and when a spring comes in, not how stiff it is.
+    // A pushrod offset or length is how the ride height is set on a pushrod car: the ride height shown is the result.
+    ['perch', /springperch|perchoffset|torsionbarturns|torsionbarpreload|springgap|pushrod/],
     // A coast/drive pair of ramp angles ("50/75"): two settings in one, and a lower angle locks more.
     ['diffRamps', /coastdriveramp|driverampangles|rampangles/],
     ['brakeMigration', /brakemigration|brakebiasmigration|brakebiastarget|dynamicramping/],
@@ -118,7 +121,8 @@
         else if (/right|_fr$|_rr$|\brf|\brr/.test(part)) p.side = 'R';
       }
     }
-    if (p.role === 'brakeBias' || p.role === 'brakeMigration') p.axle = null;
+    // One setting for the whole car, wherever the garage happens to list it (the FF1600's gear stack sits under "Rear").
+    if (p.role === 'brakeBias' || p.role === 'brakeMigration' || p.role === 'gear' || p.role === 'finalDrive') p.axle = null;
     if (p.role === 'arb' && !p.axle) p.axle = /farb|f arb/.test(key) ? 'front' : /rarb|r arb/.test(key) ? 'rear' : null;
     if (p.role === 'rearWing' || p.role === 'rearAeroPart') p.axle = 'rear';
     if (p.role === 'frontAero' || p.role === 'frontAeroPart') p.axle = 'front';
@@ -398,6 +402,19 @@
   }
 
   function refresh(setup) { delete setup.id; delete setup.fingerprint; return finish(setup); }
+  /* A setup stored before the reading rules changed keeps what it was read as. Read from the library it is classified
+     again (roles, axles), and a degree sign stored as "Â°" is put right, so it compares with one read today. Its id
+     stays, so the runs recorded against it still find it. */
+  function reclassify(setup) {
+    if (!setup || !Array.isArray(setup.params)) return setup;
+    for (const p of setup.params) {
+      if (typeof p.raw === 'string' && p.raw.indexOf('Â°') >= 0) p.raw = p.raw.replace(/Â°/g, '°');
+      if (typeof p.unit === 'string' && p.unit.indexOf('Â°') >= 0) p.unit = p.unit.replace(/Â°/g, '°');
+      p.role = null; p.axle = null; p.side = null;
+      classify(p);
+    }
+    return setup;
+  }
 
-  STA.setup = { fromIracing, fromLmuJson, fromSvm, byRole, describe, diff, clone, applyChange, limitReason, refresh, parseNum, sentence, classify };
+  STA.setup = { fromIracing, fromLmuJson, fromSvm, byRole, describe, diff, clone, applyChange, limitReason, refresh, reclassify, parseNum, sentence, classify };
 })(typeof window !== 'undefined' ? window : globalThis);

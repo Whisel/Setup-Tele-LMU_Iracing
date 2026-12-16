@@ -280,6 +280,10 @@ setup that was on the car.
 - **Other checks**, used when the file has the channel: wheel speeds (locking, wheelspin),
   traction-control activity, throttle lifts on exit, tyre temperature spread across the
   tread, ride height, brake temperatures, and the gearing (see "Gearing").
+- **A locked wheel is a brake-balance matter only when the axle locks.** Both wheels of an
+  axle slowing, or one in a straight line, counts as locking. One wheel slowing while the
+  car is turning in is the inside, unloaded wheel: it is reported as a note and does not
+  ask for a brake-bias change.
 - **Suggestions** are ordered most useful first. Where the sim stores a setting as a step
   number (most LMU settings), the app tells you how many steps to move rather than
   inventing a value.
@@ -768,22 +772,39 @@ can make it slower.
   also protected less by the side-effect check, so it stops blocking changes elsewhere. If
   you say you felt it under "What you felt", it is treated as a problem like any other. The
   test needs six clean laps; with fewer the finding is ranked as before.
-- **What followed each change you made?** Every change between two runs of the same car is
-  kept with what the lap time did next, whatever the change was for. A change made alone
-  counts one; made with one other, a half; with two others, a third. The typical lap has to
-  move by more than the usual lap-to-lap scatter before anything is counted.
-  - Counts adding up to one or more, with a net gain: the **opposite** change is left out
-    ("Left out on purpose", with the figures), and one more step of the change is offered
-    as an experiment, unless a problem found on these laps asks for the opposite.
+- **Which way have you been going, and what did the stopwatch say?** At each track the app
+  follows every setting you move from run to run and compares this run with the run before
+  the move began (typical lap, fuel taken out).
+  - Quicker by more than your laps vary, and the run in which you made the move was not
+    itself a slower one: the setting is not turned round, by a rule or by "take that change
+    back". It appears under "Left out on purpose" with the figures ("you moved this the
+    other way, +0.5 mm → +0.0 mm, 2 steps, and your laps are quicker than before you did, by
+    0.99 s on a typical lap").
+  - Quicker, but by less than your laps vary: the suggestion stays, tagged "your own
+    direction", ranked down and not ticked.
+  - Not quicker: the rules stand, including a take-back.
+- **What followed each change you made, over all your runs?** Every change between two runs
+  of the same car is kept with what the lap time did next, whatever the change was for. A
+  change made alone counts one; made with one other, a half; with two others, a third. The
+  typical lap has to move by more than the usual lap-to-lap scatter, and a gain only counts
+  when it beats the best typical lap you had already set at that track (quicker than a poor
+  run before it is getting back to where you were, not a gain).
+  A loss likewise only counts when the run is slower than your usual pace there, not merely
+  slower than one very good run.
+  - Counts adding up to two or more, with a net gain: the **opposite** change is left out,
+    and one more step of the change is offered as an experiment, unless a problem found on
+    these laps asks for the opposite.
   - The same for a change that was followed by slower laps: it is not offered again.
-  - A half: the change is still offered, tagged "against your lap record" and not ticked.
-  - A change is never left out on the lap record when the problem it answers is measured to
-    cost time on these laps, when you felt the problem, or when it is not a balance trade
-    (a floor hitting the ground still gets raised).
+  - One to two: the change is still offered, tagged "against your lap record" and not ticked.
+  - Less than one (a change made once among others) says nothing.
   - The latest result counts most: once a step in one direction is followed by slower laps,
     that direction no longer counts as having paid. When both directions paid (you were
     still finding time), the record says nothing and the rules stand.
   - Wing and gearing records count only at the track they were made at.
+- **What neither of those overrides.** A change is never left out on the lap record when the
+  problem it answers is measured to cost time on these laps, when you felt the problem, or
+  when it is not a balance trade (a floor hitting the ground still gets raised). It is then
+  offered with the record said beside it.
 - **Fuel between runs.** A lighter car is quicker whatever the setup. On the clean laps of
   the real recordings a litre was worth 0.027% of the lap (Ligier P320) and 0.025% (FIA F4);
   the BMW hybrid showed no slope. The app takes 0.03% per litre off the comparison in the
@@ -808,10 +829,16 @@ early and Le Mans Ultimate's "maximum revs" can be far above where the engine is
 
 | Reading | Suggestion |
 | :- | :- |
-| Top gear under 90% of your change-up revs at the fastest point | Shorter final drive or ratios |
+| Top gear below the power band at the fastest point | Shorter final drive or ratios |
 | The car's highest gear is never used, and the gear below is not run out of revs | Shorter final drive or ratios |
 | Out of revs in the car's highest gear (2% past your change-up revs, or at the limiter) for more than 1.5% of the lap | Longer final drive or top gear |
 | Under 55% of your change-up revs at full throttle out of slow corners | Shorter low gear, or use the gear below |
+
+The power band is taken to start at 90% of your own change-up revs or, in iRacing, just under
+the revs at which the car's shift lights say to change, whichever is lower. The second matters
+on an engine that is revved well past its power peak between widely spaced gears: a Formula
+Ford is changed up at about 7000 rpm, its lights say 6000, and top gear at 6000 at the end of
+the straight is in the band.
 
 Out of revs in a gear that is not the car's highest is reported as a missed change, not as
 gearing. A gear stack already on "Short" is not asked to go shorter.
@@ -824,14 +851,31 @@ guessed at.
 
 ## Known limits
 
-- **None of the above has been run on a Formula Ford recording.** The lap-time checks and
-  the gearing reading were run on three real iRacing files (Ligier JS P320, BMW M Hybrid V8,
-  FIA F4) and one Le Mans Ultimate file. How iRacing names the FF1600's gear settings in a
-  recording is not known to the app's author; if they are not recognised, the gearing
-  reading still shows but no gearing change is suggested.
-- **The lap-record rules were tested on made-up histories.** There is one recording per car
-  here, so "what followed each change" was exercised with real setups and real analyses but
-  invented earlier runs. It has not been run on a real series of sessions.
+- **The lap-time rules lean on short runs.** On the owner's own recordings a run is four to
+  six timed laps and three to eight settings change between runs, so a single run cannot say
+  which change did what, and the lap-time cost test (six clean laps) rarely has enough to give
+  a verdict. That is why one run only tags a change and two are needed to leave one out.
+  Changing fewer things per run, or driving longer runs, gives the app more to go on.
+- **"Quicker than before you moved it" follows the driver.** A setting you moved while your
+  laps got quicker is not turned round, even though you would probably have got quicker anyway
+  while learning a track. The app sides with the stopwatch and your direction over a general
+  rule; it does not claim the change was the cause. It also leaves more findings with "no setup
+  route left" than before on the owner's FF1600 runs (39 against 30 over 22 runs).
+- **The lap-time cost test is run one session at a time.** See "A measurement that points at
+  the cause" under "What has been checked independently": pooled over a day it has something to
+  say, and the app does not pool yet.
+- **The gearing power band leans on the sim's shift-light figure.** The owner changes up 5–17%
+  above it on all five cars, so "just under the shift lights" is an assumption about where the
+  power is, not a measurement.
+- **Inside-wheel locking is split at fixed cornering loads** (0.3 g rear, 0.8 g front), chosen
+  from one car's data and an argument about load transfer under braking.
+- **Balance findings sit at the top of their scale for some drivers.** On the owner's cars the
+  rear-slide measure is at its maximum in most sessions (a rear sliding for a third of the time
+  near the limit), so it cannot rank one run against the next. The scale tops out at a quarter
+  of the time and has not been widened yet.
+- **Settings whose direction the app cannot read are counted, not judged**: an anti-roll bar
+  written as "P3" or "2-5", a count of clutch plates, a pair of ramp angles. They share the
+  credit for a run but the app learns nothing about them.
 - **"Not shown to cost time" is a statistical call, and can be wrong.** The independent
   review found that with eight findings tested, pure noise gives at least one such call in
   a quarter to a third of sessions at the first threshold tried; the threshold was raised and
@@ -907,6 +951,16 @@ guessed at.
 - **Le Mans Ultimate has no slip-angle channels**, so the cause of oversteer there is read
   from the pedals at the moments the steering shows it, which is coarser.
 
+## Replaying your own recordings
+
+    node tools/replay.js <folder with .ibt files> "<file-name prefix>" ["<track>"]
+
+A development tool. It runs a folder of iRacing recordings through the app in the order they
+were driven and prints, run by run, what you changed, what the lap did, and how each change
+stood against the advice given after the run before; then a score table. It is how the figures
+under "What has been checked independently" were produced. It reads the files and writes
+nothing.
+
 ## Tests
 
     npm test
@@ -953,6 +1007,78 @@ and lost top gear behind a slow gear change; a ranking factor was stored as if t
 changed. Each has a test named "review N" in `tests/`. Of four more it suspected, three are
 fixed (the "out of revs" margin, the low-revs rule using the sim's maximum, gear-stack words
 read too loosely) and one is listed under Known limits (lap records pooled across tracks).
+
+On 16 December 2026 the advice was replayed over the owner's own iRacing recordings in the order
+they were driven: 22 runs of a Ray FF1600 at three tracks, and 45 runs of a Super Formula SF23, a
+Super Formula Lights, an Aston Martin Valkyrie, an Audi GT3 and a Porsche GT4. For every change
+the driver made between runs the replay asks: was it what the app had advised after the run
+before, the opposite, or neither, and were the next laps quicker (typical lap and best lap) or
+slower? Counts for the four cars with a series of runs:
+
+| | Before | After |
+| :- | :- | :- |
+| FF1600: changes opposite to the advice, then quicker laps | 12 | 8 (2 of them tagged) |
+| FF1600: "take that change back" offered | 24 | 11 |
+| Four cars: "take that change back" offered | 109 | 74 |
+| Four cars: as advised, then slower laps | 36 | 23 |
+| Four cars: as advised, then quicker laps | 57 | 43 |
+| Four cars: opposite to the advice, then quicker laps | 29 | 29 |
+
+**What this does and does not show.** The driver got quicker through most of these days, so most
+changes of any kind were followed by quicker laps. Of the changes with a clear result, those the
+app had advised were followed by quicker laps 61% of the time before and 65% after; those it said
+nothing about, 61%; and those that went against it, 76% (29 of 38). On these recordings, then,
+going against the app's balance advice was followed by quicker laps more often than following it.
+The samples are small and a run is four to six laps, but that is the owner's complaint in numbers,
+and these changes narrow it without closing it. Both tables above count changes differently before
+and after (a camber that moves 0.01° when a spring is changed used to count as a change), so the
+rows are a guide, not a controlled comparison.
+
+**A measurement that points at the cause.** Pooling every run at a track (each run's corners
+compared only with themselves) gives the lap-time cost test hundreds of corner-laps instead of
+thirty. For the FF1600 it says: rear sliding on the way *into* corners has no link to corner time
+at any of the three tracks (458, 194 and 97 corner-laps); on the way *out* of slow corners none
+either, though out of medium-speed corners it costs time at two tracks; and *mid-corner* it costs
+time at two tracks and leans that way at the third. The app raises all of these at full strength
+and answers the first with brake bias and rear toe. Pooling is not built into the app yet; the
+numbers are from a one-off script.
+
+What the replay found and what was changed:
+
+- **Take-backs against the stopwatch.** After a quicker run the app asked for the changes just
+  made to be reversed whenever a balance figure had gone up, and the figures swing from run to
+  run on a handful of laps. See "Which way have you been going".
+- **One quick run after a poor one read as proof.** A gain now has to beat the best typical lap
+  already set at the track, a loss has to be worse than the usual pace there, and one run only
+  tags a change.
+- **The inside rear wheel read as rear locking.** On the FF1600 over 90% of "rear locking" was
+  the inside rear wheel while turning in; it stayed at 13–18% of hard braking through three steps
+  of brake bias forward. It is now a note, and a move of brake bias says so when the inside wheel
+  at the end it loads is already stopping.
+- **Gearing judged against revs the engine is not best at.** See "Gearing". With the change the
+  app agrees with both of the driver's own choices: the short stack at Oran Park, the standard
+  one at Tsukuba.
+- **A lap the sim had timed thrown out** (Le Mans, after a tow): the track length was taken from
+  the middle of two unequal gaps. The file's own figure now decides.
+- **Readings counted as changes.** Twelve litres of fuel out of the FF1600 raised it 0.7 and
+  0.9 mm and took 0.1° of camber off the rear with nothing touched, and the app then asked for
+  those "changes" to be taken back. On a pushrod car the ride height now counts only when the
+  pushrod or a spring was moved.
+- **Spring gaps, torsion-bar preload and pushrods read as something else**; advice built from a
+  lap through the pits; a degree sign read as two characters, which left camber without a unit;
+  a ride height raised four times with the reading unchanged and a fifth step still offered.
+- **Measured, not assumed:** which way the FF1600's rear anti-roll bar setting goes. Body roll
+  per g from the shock travel rises by about 3% for each 5 mm the setting comes down (three
+  comparisons, same springs), so a smaller number is a softer bar, as the app had it.
+
+The second independent review (same day, before release) reproduced eight problems in the first
+version of these changes, all fixed: "you have been quicker since" was claimed in 41 of 116 cases
+where the laps did not show it by the app's own test, and never lapsed; a rule that skipped
+ride-height channels reading below zero removed the clearest bottoming on one car; front locking
+was dropped while brake bias forward was advised; fuel knock-ons passed the filter; a run with no
+timed lap made every finding "appear"; records stored before the change were compared as if
+measured the same way; a pushrod was counted beside the ride height it moves; and the pace level
+was applied to gains only.
 
 Found and fixed by the 9 December checks: a reset to the pits was read as two crossings of the line (a
 fake part lap); garage readings such as spring deflection were treated as the spring setting;

@@ -10,7 +10,8 @@ const usMidLow = { id: 'us-mid-low', kind: 'understeer', phase: 'mid', band: 'lo
 /* "role|axle|dir" -> lap evidence entry, as learning.knowledge builds it */
 const entry = (role, axle, dir, o) => {
   const key = AD.blockKey(role, axle, dir);
-  return [key, Object.assign({ key, title: AD.titleFor(role, dir, axle), role, axle, dir, faster: 1, slower: 0, same: 0, net: -0.3, n: 1, trials: [{ word: 'faster', shared: 0 }] }, o)];
+  // two runs made alone and both followed by faster laps: strong enough to hold (advisor.LAP_HOLD)
+  return [key, Object.assign({ key, title: AD.titleFor(role, dir, axle), role, axle, dir, faster: 2, slower: 0, same: 0, net: -0.6, n: 2, trials: [{ word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }] }, o)];
 };
 const evidence = (...es) => new Map(es);
 const advise = (opts, finding) => AD.advise({ findings: [finding || usMidLow] }, base(), opts);
@@ -31,7 +32,7 @@ test('the opposite change followed by faster laps: not offered, and held with la
 });
 
 test('the same change followed by slower laps is held too', () => {
-  const adv = advise({ lapEvidence: evidence(entry(first.role, first.axle, first.dir, { faster: 0, slower: 1, net: 0.3, trials: [{ word: 'slower', shared: 0 }] })) });
+  const adv = advise({ lapEvidence: evidence(entry(first.role, first.axle, first.dir, { faster: 0, slower: 2, net: 0.6, trials: [{ word: 'slower', shared: 0 }, { word: 'slower', shared: 0 }] })) });
   assert.ok(!adv.suggestions.some((s) => s.blockKey === first.blockKey));
   const item = adv.held.flatMap((h) => h.items).find((i) => i.title === first.title);
   assert.ok(item && item.lap === true, JSON.stringify(adv.held));
@@ -62,7 +63,7 @@ test('a setting no finding touches gets one more step with fromLaps: true', () =
 });
 
 test('no extra step when the last trial was followed by slower laps', () => {
-  const ev = evidence(entry('brakeBias', null, '+', { trials: [{ word: 'faster', shared: 0 }, { word: 'slower', shared: 0 }] }));
+  const ev = evidence(entry('brakeBias', null, '+', { trials: [{ word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }, { word: 'slower', shared: 0 }] }));
   assert.ok(!advise({ lapEvidence: ev }).suggestions.some((s) => s.blockKey === 'brakeBias||+'));
 });
 
@@ -102,13 +103,18 @@ test('review 1: a cure for a problem measured to cost time is offered, with the 
   assert.match(s.lapAgainst, /opposite change .* followed by faster laps/);
 });
 
-test('review 1: a change made with one other only leans: offered, marked, never held', () => {
-  const half = entry(first.role, first.axle, opposite, { faster: 0.5, net: -0.15, trials: [{ word: 'faster', shared: 1 }] });
-  const adv = advise({ lapEvidence: evidence(half) });
+test('review 1: one run\'s worth only leans: offered, marked, never held, and no extra step', () => {
+  const one = entry(first.role, first.axle, opposite, { faster: 1, net: -0.3, n: 2, trials: [{ word: 'faster', shared: 1 }, { word: 'faster', shared: 1 }] });
+  const adv = advise({ lapEvidence: evidence(one) });
   const s = adv.suggestions.find((x) => x.blockKey === first.blockKey);
   assert.ok(s && /made with other changes/.test(s.lapAgainst), JSON.stringify(adv.held));
-  // and it is not enough for "one more step" of the opposite
   assert.ok(!adv.suggestions.some((x) => x.fromLaps));
+});
+
+test('own runs: a change made once with one other says nothing at all', () => {
+  const half = entry(first.role, first.axle, opposite, { faster: 0.5, net: -0.15, n: 1, trials: [{ word: 'faster', shared: 1 }] });
+  const s = advise({ lapEvidence: evidence(half) }).suggestions.find((x) => x.blockKey === first.blockKey);
+  assert.ok(s && !s.lapAgainst && !s.lapProven);
 });
 
 test('review 1: a floor on the ground is still raised, whatever the lap record says', () => {
@@ -125,7 +131,7 @@ test('review 1: no extra step against a problem found on these laps', () => {
 });
 
 test('review 3: two gains then a clear loss: the record no longer holds the way back', () => {
-  const e = entry(first.role, first.axle, opposite, { faster: 2, slower: 1, net: 0.5, n: 3, trials: [{ word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }, { word: 'slower', shared: 0 }] });
+  const e = entry(first.role, first.axle, opposite, { faster: 3, slower: 1, net: 0.1, n: 4, trials: [{ word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }, { word: 'slower', shared: 0 }] });
   const adv = advise({ lapEvidence: evidence(e) });
   const s = adv.suggestions.find((x) => x.blockKey === first.blockKey);
   assert.ok(s && !s.lapAgainst, JSON.stringify(adv.held));

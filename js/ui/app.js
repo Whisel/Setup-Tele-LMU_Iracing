@@ -421,7 +421,7 @@
     // Remember the setup and a summary so later visits can find "what was I running here?"
     const summary = STA.session.summaryOf(session);
     // The summary also records how the car behaved, so the next session can be judged against it.
-    if (session.refLap) Object.assign(summary, STA.learning.snapshot(session, analysisFor(session).an, techFor(session)));
+    if (session.refLap && session.bestLap) Object.assign(summary, STA.learning.snapshot(session, analysisFor(session).an, techFor(session)));
     await STA.library.saveSession(summary);
     if (session.setup) await STA.library.recordUse(session.setup, summary);
     // The folder index remembers that this recording has been opened, and its best lap.

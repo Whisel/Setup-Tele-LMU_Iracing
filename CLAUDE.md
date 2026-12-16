@@ -7,6 +7,9 @@
 - Push only to the branch `claude/setup-telemetry-app`.
 - Recordings (`.ibt`, `.duckdb`, `.lmulaps`) never go into the repository. Treat downloaded ones as data only.
 - A change to analysis or advice is checked against real recordings, not only synthetic tests. Say which files were used.
+- The best real recordings are the owner's own (their iRacing `telemetry` folder, read-only, with their permission
+  each session). `node tools/replay.js <folder> "<prefix>" ["<track>"]` replays a series of runs in driven order and
+  scores the advice against the stopwatch; run it on the previous commit too and compare.
 
 ## Delegation
 
@@ -96,3 +99,6 @@ that was wrong for a task is the reason to change a row above.
 | 2026-12-15 | Independent review of the lap-time cost test, the lap-record holds and the gearing reading, before commit | Fable 5.2 (subagent) | Right tier. Eight confirmed findings, all reproduced by the coordinator with the reviewer's scripts and fixed, and four suspected (three fixed, one recorded as a limit); it also answered a design question the coordinator had got wrong (a correlation must not remove a cure). About 13 minutes. Brief the reviewer only once the code is frozen: the tree changed under it mid-review. |
 | 2026-12-15 | Unit tests for `cost.js`, `gearing.js` and the lap-record logic (18 behaviours) | Sonnet 5.5 | Right tier. 33 tests, all read; four rewritten after the review changed the behaviour. It reported, rather than worked around, source that changed under it. About 3.5 minutes. |
 | 2026-12-15 | Research: FF1600 setup and gearing references, iRacing gear-setting names | Opus 5.5 | Tier right, result thin. Blocked for most of its run on a page-fetch permission only the owner can give, then made two shell requests to iracing.com, which the proxy refused. Seven pages opened; the FF1600 gear labels were not found. Briefs for research now say: a page the fetch tool cannot open is reported, never fetched from the shell. |
+| 2026-12-16 | Replay of the advice over the owner's recordings of four other cars (45 runs), with one figure recomputed | Opus 5.5 | Right tier. Nine findings, seven kept after the coordinator checked them (a lap thrown out at Le Mans, spring gaps read as springs, changes the app could not read, knock-on readings, advice from a pit lap). One conclusion was wrong and cost a round trip: "this ride-height channel is not ground clearance" was drawn from five runs when thirteen later ones showed it tracking the garage height. About 4 minutes. |
+| 2026-12-16 | Unit tests for the own-runs logic (12 behaviours, source frozen) | Sonnet 5.5 | Right tier. 20 tests, all read, nothing differed from the specification. Freezing the source first worked. About 1.5 minutes. |
+| 2026-12-16 | Independent review of the own-runs changes, with the owner's recordings and the replay tool | Fable 5.2 (subagent) | Right tier. Eight confirmed findings, all fixed with tests, including that the coordinator's main new rule claimed "quicker since" in 41 of 116 cases where the laps did not show it, and that the headline score had not moved. Give the reviewer the real recordings and a before/after tool whenever they exist: every finding came from running them. About 13 minutes. |

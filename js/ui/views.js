@@ -30,7 +30,7 @@
     const f = g.fastest, pct = Math.round(f.reach * 100), sp = (v) => A().speed(v).toFixed(0) + ' ' + A().speedUnit();
     const verdict = { short: 'Too short for this track: out of revs in top gear.', unused: 'Too long for this track: gear ' + g.gears + ' is never used.',
       long: 'Too long for this track: shorter gearing would keep the engine nearer peak power.', missed: 'Out of revs in gear ' + g.topGear + ' with gear ' + g.gears + ' never taken.',
-      ok: 'About right for this track: top gear is near the top of the revs at the fastest point.' }[g.verdict] || '';
+      ok: 'About right for this track: top gear is in the power band at the fastest point.' }[g.verdict] || '';
     return h('div', { class: 'skipped' }, [h('h3', { text: 'Gearing' }),
       h('p', {}, ['Fastest point ' + sp(f.speed) + ' in gear ' + f.gear + ' of ' + g.gears + ' at ' + Math.round(f.rpm) + ' rpm, ' + pct + '% of where you change up (' + Math.round(g.shiftRpm) + ' rpm). ' + verdict
         + (g.fixed ? ' This setup has no gearing to change.' : '')]),
@@ -551,7 +551,8 @@
   function renderAdvice() {
     const s = A().active();
     if (!s) return view().appendChild(empty('Setup advice', 'Load a telemetry file to get setup changes for the setup that was on the car.'));
-    if (!s.refLap) return view().appendChild(empty('No complete lap', 'Setup advice needs at least one complete lap.'));
+    // A lap through the pits or one the sim did not time is enough to draw the track, not to judge the car.
+    if (!s.refLap || !s.bestLap) return view().appendChild(empty('No timed lap', 'Setup advice needs at least one complete, timed lap that did not pass through the pits.'));
     const { an: measured, merged: an, notes, adv } = A().analysisFor(s), sim = s.meta.sim, car = s.meta.car;
     // Ticked to start with: the app's first two that come without a known side effect, and every idea of yours that it agrees with.
     const checked = ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict && !x.lapAgainst).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => [x.key, true])));
@@ -570,7 +571,7 @@
       if (x.yours) tags.push(x.ideaVerdict === 'try' ? ['warn', 'Your idea: worth one run'] : ['good', 'Your idea']);
       if (x.learned) tags.push(['good', 'Learned on this car']);
       if (x.lapProven) tags.push(['good', x.lapProven]);
-      if (x.lapAgainst) tags.push(['warn', 'Against your lap record: ' + x.lapAgainst + '. Offered because the problem is measured or felt.']);
+      if (x.lapAgainst) tags.push(['warn', x.lapInside ? 'Your own direction: ' + x.lapAgainst : 'Against your lap record: ' + x.lapAgainst + '. Offered because the problem is measured or felt.']);
       if (x.doubt) tags.push(['warn', 'Only if it is hard to drive: your quicker laps have more of this']);
       if (x.rearFirst) tags.push(['warn', 'After the rear is settled: the rear slides on this car']);
       if (x.undo) tags.push(['warn', 'Takes back an earlier change']);

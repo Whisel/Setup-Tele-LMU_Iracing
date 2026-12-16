@@ -44,8 +44,12 @@
     return s;
   }
 
+  /* The session text. Current iRacing builds write it as UTF-8 (a degree sign is two bytes); older files are
+     Windows-1252. UTF-8 is tried first and must decode cleanly, otherwise the old reading is used. Read as
+     Windows-1252, a UTF-8 "°" becomes "Â°", and a camber of "-1.6Â°" no longer has a unit the advice knows. */
   function latin1(u8) {
     if (typeof TextDecoder !== 'undefined') {
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (e) { /* not UTF-8 */ }
       try { return new TextDecoder('windows-1252').decode(u8); } catch (e) { /* fall through */ }
     }
     let s = '';

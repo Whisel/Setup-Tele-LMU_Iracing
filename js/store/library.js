@@ -107,7 +107,7 @@
     return rec;
   }
 
-  async function setups() { return (await open()).all('setups'); }
+  async function setups() { const all = await (await open()).all('setups'); return STA.setup && STA.setup.reclassify ? all.map(STA.setup.reclassify) : all; }
   async function sessions() { return (await open()).all('sessions'); }
   async function saveSession(summary) { await (await open()).put('sessions', summary); return summary; }
   async function removeSetup(id) { await (await open()).del('setups', id); }

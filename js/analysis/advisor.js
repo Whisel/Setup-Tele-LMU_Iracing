@@ -436,15 +436,39 @@
      opts.lapEvidence (learning.knowledge): "role|axle|dir" -> { faster, slower, same, net, n, title, trials, tracks }.
      Every change made on this car counts, whatever it was for; one made with k others counts 1/k.
      "Followed by faster laps" is a correlation (the driver also improves, the track changes), so it is weighed:
-       a lead of 1 or more (one change made alone, or two made with one other) and a net gain in seconds:
+       a lead of 2 or more, which is two runs' worth (one result on four to six laps is not a pattern: on the
+       owner's FF1600 sessions a single quicker run after a poor one would have held the direction the next
+       three runs then went), and a net gain in seconds:
          - the opposite of this change paid -> the change is left out, unless the problem it answers is measured
            to cost time on these laps, was felt by the driver, or is not a balance trade (a floor on the ground)
          - this change cost time            -> the same
          - this change paid                 -> marked, and one more step is offered when nothing argues against it
-       a lead of a half (one change made with one other): the change is offered, marked as against the record.
-     The latest result counts most: once the last step in a direction was followed by slower laps, that direction
+       a lead of 1 to 2 (one run's worth): the change is offered, marked as against the record.
+       Less than that (a change made once with others) says nothing: on the same sessions a brake-bias step made
+       with one other change tagged every later run.
+
+     Separately, and before any of that, the driver's own direction at this track (opts.trail, with the laps since):
+     a setting the driver has been moving one way while the typical lap and the best lap both got quicker is not
+     turned round, by a rule or by a take-back. The exceptions are the same three. This is the stopwatch and the
+     driver's intent together; it lapses as soon as this run is no longer quicker than the run before the move, by
+     the same test every other lap comparison uses (learning.lapVerdict).
+
+     In the lap record the latest result counts most: once the last step in a direction was followed by slower laps, that direction
      no longer counts as having paid. When both directions paid, the record says nothing. */
-  const LAP_HOLD = 1, LAP_LEAN = 0.5;
+  function againstStreak(trail, key, dir) {
+    const e = trail && trail.get(key);
+    // Quicker now than before the move began, and the run in which the (last) step was made was not itself a slower
+    // one: a gain that came later from something else is not this move's.
+    if (!e || e.dir === dir || !e.lap || (e.own && e.own.slower)) return null;
+    const moved = 'you moved this the other way (' + e.from + ' → ' + e.to + (e.n > 1 ? ', ' + e.n + ' steps' : '') + ')';
+    const by = e.lap.secs < 0 ? Math.abs(e.lap.secs).toFixed(2) + ' s on a typical lap' : null;
+    // By more than the scatter of the two runs: the suggestion is left out.
+    if (e.lap.faster) return { hold: true, text: moved + ' and your laps are quicker than before you did' + (by ? ', by ' + by : ' once the fuel is allowed for') };
+    // Quicker, but by less than the laps vary: said beside the suggestion, which is ranked down and not ticked.
+    if (e.lap.inside) return { hold: false, text: moved + ' and your typical lap since is ' + (by ? by.replace(' on a typical lap', '') + ' quicker' : 'no slower') + ', which is inside the scatter of these runs' };
+    return null;
+  }
+  const LAP_HOLD = 2, LAP_LEAN = 1;
   // What suited one circuit says nothing about the next for these: only runs at this track count.
   const TRACK_BOUND = { gear: 1, finalDrive: 1, rearWing: 1, frontAero: 1, rearAeroPart: 1, frontAeroPart: 1, aeroTrim: 1 };
   const evAt = (e, track) => (!e ? null : TRACK_BOUND[e.role] ? (e.tracks && e.tracks[U.slug(track || '')]) || null : e);
@@ -588,7 +612,9 @@
 
   /* How much a problem has grown since the session before a run of changes began. */
   function grownSince(f, then, analysis) {
-    if (!then) return null;
+    // No record of what was measured then (a run with no timed lap), or one made before the measures changed:
+    // nothing can be said to have appeared or grown.
+    if (!then || !(then.findings || then.tendencies) || (STA.learning && then.v != null && then.v !== STA.learning.SNAPSHOT_V)) return null;
     const pct = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100)) + '%';
     if (f.kind === 'understeer') {
       const band = f.band && f.band !== 'all' ? f.band : 'all';
@@ -701,7 +727,15 @@
           // The lap times on record for this car come before any rule, a take-back included.
           const says = f.option ? null : lapSays(lapEv, opt.role, axle, opt.dir, opts && opts.track);
           // Left out only for a balance trade that is not measured to cost time and that the driver did not feel.
-          if (says && says.hold && tradable && !(f.cost && f.cost.verdict === 'costs') && !f.felt && !f.agreed) {
+          const mayHold = tradable && !(f.cost && f.cost.verdict === 'costs') && !f.felt && !f.agreed;
+          const streak = f.option ? null : againstStreak(trail, key, opt.dir);
+          if (streak && streak.hold && mayHold) {
+            const title = titleFor(opt.role, opt.dir, axle);
+            if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: streak.text, lap: true, streak: true });
+            if (!failedWhy) failedWhy = title + ' (' + streak.text + ')';
+            continue;
+          }
+          if (says && says.hold && mayHold) {
             const title = titleFor(opt.role, opt.dir, axle);
             if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: says.text, lap: true });
             if (!failedWhy) failedWhy = title + ' (' + says.text + ')';
@@ -712,8 +746,10 @@
           // Only balance and traction changes are held back this way: a floor that hits the ground or a
           // locking wheel still has to be dealt with, so there the side effect is shown with the change.
           const hm = opt.undo || f.option ? null : harmOf(opt.role, axle, opt.dir, tradable ? f : null, st);
-          if (tradable && !opt.undo && !f.option) {
-            const why = hm ? hm.text : repeatOf(trail, key, opt.dir, f);
+          // The floor still has to be dealt with, so no side effect holds a change for it; but a third step of one that
+          // two steps have not moved is not offered (a Super Formula was raised four times with the reading unchanged).
+          if ((tradable || f.kind === 'bottoming') && !opt.undo && !f.option) {
+            const why = hm && tradable ? hm.text : repeatOf(trail, key, opt.dir, f);
             if (why) {
               const title = titleFor(opt.role, opt.dir, axle);
               if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why, repeat: !hm });
@@ -750,9 +786,16 @@
             confidence: feet && f.confidence === 'high' ? 'medium' : f.confidence, undo: !!opt.undo, sideEffect: hm && !tradable ? hm.text : null,
             insteadOf: opt === tries[0] ? null : failedWhy, score: weigh(f) * (taken === 0 ? 1 : 0.6),
           };
-          if (says && says.proven) { s.lapProven = says.proven; s.score *= 1.3; }
+          // The run in front of the driver outranks an older record: no "it paid before" on a change that turns round
+          // what they have just been doing with quicker laps.
+          if (opt.role === 'brakeBias' && analysis.wheels) {
+            const share = opt.dir === '+' ? analysis.wheels.frontInside : analysis.wheels.rearInside;
+            if (share >= 0.05) s.sideEffect = (s.sideEffect ? s.sideEffect + '; ' : '') + 'the inside ' + (opt.dir === '+' ? 'front' : 'rear') + ' wheel already slows or stops for ' + Math.round(share * 100) + '% of hard braking while turning in, and this puts more braking on it';
+          }
+          if (says && says.proven && !streak) { s.lapProven = says.proven; s.score *= 1.3; }
           // Offered because the problem is measured or felt, but the lap record leans the other way: said, and not ticked.
           if (says && says.against) { s.lapAgainst = says.text; s.score *= 0.6; }
+          else if (streak) { s.lapAgainst = streak.text; s.lapInside = !streak.hold; s.score *= 0.6; }
           standIn(s);
           byKey.set(key, s); suggestions.push(s); taken++;
           break;
@@ -774,7 +817,7 @@
       const says = lapSays(lapEv, e0.role, e0.axle, e0.dir, opts && opts.track), e = says && says.own;
       if (!e || !says.strong) continue;
       const key = e.role + '|' + (e.axle || ''), tr = trail && trail.get(key);
-      if (byKey.has(key) || (tr && tr.dir === e.dir && tr.n >= 3)) continue;
+      if (byKey.has(key) || (tr && tr.dir === e.dir && tr.n >= 3) || (againstStreak(trail, key, e.dir) || {}).hold) continue;
       if (wanted.has(blockKey(e.role, e.axle, e.dir === '+' ? '-' : '+')) || harmOf(e.role, e.axle, e.dir, null, st)) continue;
       const r = resolve(setup, e.role, e.axle, e.dir, blocked);
       if (!r.params.length) continue;
@@ -923,5 +966,5 @@
     return SU().refresh(c);
   }
 
-  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey, lapSays, TRACK_BOUND };
+  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey, lapSays, againstStreak, TRACK_BOUND, LAP_HOLD, LAP_LEAN };
 })(typeof window !== 'undefined' ? window : globalThis);
