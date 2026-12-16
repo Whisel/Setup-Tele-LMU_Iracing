@@ -29,6 +29,8 @@ function fakeLmuDb(run, opts) {
     'TyresTempCentre': { w: [78, 78, 75, 75].map((v) => col(1, () => v)) },
     'TyresTempRight': { w: [82, 70, 80, 68].map((v) => col(1, () => v)) },
   };
+  // Extra continuous channels a test wants, as { name: { v } }; opts.extra(col) builds them with the same sampler.
+  if (opts.extra) Object.assign(tables, opts.extra(col));
   const clock = (j) => t0 + 0.4 + run.t[j];
   const gearTs = [t0], gearV = [run.gear[0]];
   for (let j = 1; j < run.n; j++) if (run.gear[j] !== run.gear[j - 1]) { gearTs.push(clock(j)); gearV.push(run.gear[j]); }

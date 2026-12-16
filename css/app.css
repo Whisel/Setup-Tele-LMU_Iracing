@@ -401,3 +401,6 @@ ol.steps li { margin: 0 0 8px; max-width: 75ch; line-height: 1.5; }
 .where-weather { color: var(--ink-2); }
 .session-top.dated { flex-wrap: wrap; gap: 0 8px; }
 .session-top.dated .session-time { font-size: 14px; }
+/* the line (line.js): a line habit beside a setup change, and corners whose reference has not settled */
+.line-note { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
+.line-table tr.muted td { color: var(--muted); }

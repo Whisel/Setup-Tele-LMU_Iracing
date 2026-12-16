@@ -22,7 +22,9 @@
     // weather (js/model/weather.js); TrackTemp is the deprecated name of TrackTempCrew, read only when that is missing
     'TrackTemp', 'TrackWetness', 'Precipitation', 'WeatherDeclaredWet', 'Skies', 'RelativeHumidity', 'WindVel',
     // other cars on track (js/model/traffic.js): distance to the nearest car ahead, and which session of the file a sample is in
-    'CarDistAhead', 'SessionNum'];
+    'CarDistAhead', 'SessionNum',
+    // the line (js/analysis/line.js): whether the car is on the track surface (3 = on track, measured on the owner's recordings)
+    'PlayerTrackSurface'];
   for (const w of ['LF', 'RF', 'LR', 'RR']) {
     for (const s of ['speed', 'pressure', 'tempL', 'tempM', 'tempR', 'tempCL', 'tempCM', 'tempCR', 'rideHeight', 'shockDefl', 'wearL', 'wearM', 'wearR']) IBT_WANT.push(w + s);
   }
@@ -99,6 +101,8 @@
     };
     // Distance to the nearest car ahead (m), kept for the traffic labels and the browser; not put on the lap grid.
     if (v('CarDistAhead')) ch.carAhead = f32(v('CarDistAhead'));
+    // Where the car is (irsdk_TrkLoc: 3 on track, 0 off track, 1 and 2 pit stall and pit approach, -1 not in the world).
+    if (v('PlayerTrackSurface')) ch.surface = f32(v('PlayerTrackSurface'));
 
     // Unwrap LapDist into a continuous distance; note discontinuities (tow, reset).
     const ld = v('LapDist'), lapNo = v('Lap'), spd = ch.speed;
@@ -211,6 +215,8 @@
       tyreTempO: tl && tr ? [tl[0], tr[1], tl[2], tr[3]] : null, tyreCarcass: w('TyresCarcassTemp'), tyreWear: w('Tyres Wear'),
       brakeTemp: w('Brakes Temp'), rideH: w('RideHeights'), suspPos: w('Susp Pos'),
       rideF: c('FrontRideHeight'), rideR: c('RearRideHeight'), pathLat: c('Path Lateral'),
+      // signed distance (m) from the game's centre path to the road edge on the side the car is on; same sign as Path Lateral
+      trackEdge: c('Track Edge'),
       // only in runs saved by the live lap recorder
       velX: c('Local Vel Forward'), velY: c('Local Vel Lateral'), yawRate: c('Yaw Rate'),
     };
@@ -300,7 +306,11 @@
       for (let i = 0; i < n; i++) { x[i] = (ch.lon[i] - lonC) * k * R * Math.cos(latC * k); y[i] = (ch.lat[i] - latC) * k * R; }
       if (s.lmuSmoothGps) { const wdw = Math.round(hz * 0.3); x = U.smooth(x, wdw); y = U.smooth(y, wdw); }
       const [x0, x1] = U.minMax(x), [y0, y1] = U.minMax(y);
-      if (isFinite(x0) && isFinite(y0) && (x1 - x0 > 0.5 || y1 - y0 > 0.5)) { ch.x = x; ch.y = y; haveXY = true; }
+      if (isFinite(x0) && isFinite(y0) && (x1 - x0 > 0.5 || y1 - y0 > 0.5)) {
+        ch.x = x; ch.y = y; haveXY = true;
+        // The origin of x/y, so another file's x/y can be moved into this one's frame (a translation in metres; line.js).
+        s.meta.geo = { lat0: latC, lon0: lonC };
+      }
     }
     if (!haveXY && ch.yawNorth) {
       // Dead-reckon from heading and speed (drifts; only used when no position is logged).
@@ -444,7 +454,7 @@
     if (!laps.some((l) => l.complete)) s.warnings.push('No complete lap in this recording. You can still look at the data, but lap comparison and setup advice need at least one full lap.');
   }
 
-  const GRID_SCALARS = ['speed', 'throttle', 'throttleRaw', 'brake', 'steer', 'gear', 'rpm', 'latG', 'longG', 'vertG', 'x', 'y', 'abs', 'tc', 'fuel', 'rideF', 'rideR', 'yawRate', 'clutch', 'velX', 'velY', 'z'];
+  const GRID_SCALARS = ['speed', 'throttle', 'throttleRaw', 'brake', 'steer', 'gear', 'rpm', 'latG', 'longG', 'vertG', 'x', 'y', 'abs', 'tc', 'fuel', 'rideF', 'rideR', 'yawRate', 'clutch', 'velX', 'velY', 'z', 'surface', 'pathLat', 'trackEdge'];
   const GRID_WHEELS = ['wheelSpeed', 'tyrePress', 'tyreTempI', 'tyreTempM', 'tyreTempO', 'tyreCarcass', 'brakeTemp', 'rideH', 'suspPos'];
 
   /* Resample one lap onto a distance grid from 0 to track length.
@@ -468,7 +478,7 @@
     g.t = U.interp(xs, el, grid, null, Float64Array);
     for (const name of GRID_SCALARS) {
       if (!ch[name]) continue;
-      g[name] = U.interp(xs, ch[name].subarray(a, b), grid, name === 'gear' || name === 'abs' || name === 'tc' ? 'step' : null);
+      g[name] = U.interp(xs, ch[name].subarray(a, b), grid, name === 'gear' || name === 'abs' || name === 'tc' || name === 'surface' ? 'step' : null);
     }
     for (const name of GRID_WHEELS) {
       if (!ch[name]) continue;

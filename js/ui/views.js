@@ -242,6 +242,18 @@
     const mapBox = h('div', { class: 'mapbox big' }), readout = h('div', { class: 'readout' });
     const tm = STA.tyres.modeOf(p.a.session), useMode = (mode === 'gain' && !p.b) || (mode === 'tyres' && !tm) ? 'lines' : mode;
     const md = mapData(p, useMode);
+    // Your quickest passes, drawn over the map when ticked (line.js; the frame is lap A's session).
+    const ln = A().lineFor(p.a.session), lo = ui().lineOn || (ui().lineOn = { ref: false });
+    const refPath = ln && ln.ref && ln.ref.path && ln.ref.corners.some((c) => c.quick) ? ln.ref.path : null;
+    if (refPath && lo.ref) {
+      md.lines.push({ name: 'quick', colorVar: '--muted', muted: true, x: refPath.x, y: refPath.y });
+      md.legend.push({ swatches: [[STA.charts.css('--muted'), 'Your quickest passes']], label: 'Line' });
+    }
+    const lineBox = (key, label, can, why) => h('label', { class: 'check', title: can ? null : why }, [h('input', { type: 'checkbox', checked: can && !!lo[key], disabled: can ? null : true,
+      onchange: (ev) => { lo[key] = ev.target.checked; render(); } }), label]);
+    const lineTools = [
+      lineBox('ref', 'Your quickest passes', !!refPath, !ln ? 'No corners or no position data in this run.' : 'Not enough passes yet: at least ' + STA.line.QUICK + ' per corner, from the runs of this car at this track.'),
+    ];
     const modes = [['speed', 'Speed on lap ' + R], ['pedals', 'Throttle and brake on lap ' + R], ['gain', p.b ? 'Where laps ' + R + ' and ' + p.b.letter + ' gain time' : 'Where each lap gains time'],
       ['lines', p.laps.length > 2 ? 'All ' + p.laps.length + ' driven lines' : 'Driven lines']].concat(tm ? [['tyres', 'Tyre temperature on lap ' + R]] : []);
     const sel = h('select', { onchange: (ev) => { ui().mapMode = ev.target.value; render(); } }, modes.map(([v, t]) => h('option', { value: v, selected: v === useMode, disabled: v === 'gain' && !p.b, text: t })));
@@ -254,7 +266,7 @@
     let map = null;
     view().appendChild(h('section', { class: 'panel map-full' }, [
       h('div', { class: 'panel-head' }, [h('h2', { text: p.a.session.trackName }),
-        h('div', { class: 'tools' }, [mapViewSwitch('2d'), h('label', { class: 'mini' }, ['Colour the line by ', sel]), wheelSel, h('button', { class: 'btn ghost', type: 'button', text: 'Reset view', onclick: () => map && map.resetView() })])]),
+        h('div', { class: 'tools' }, [mapViewSwitch('2d'), h('label', { class: 'mini' }, ['Colour the line by ', sel]), wheelSel, ...lineTools, h('button', { class: 'btn ghost', type: 'button', text: 'Reset view', onclick: () => map && map.resetView() })])]),
       h('div', { class: 'map-split' }, [mapBox, h('div', { class: 'map-side' }, [legendEl(md.legend), tyreHint, readout,
         h('p', { class: 'hint', text: 'Scroll to zoom, drag to move, double-click to fit. Move over the line to read the values at that point.' })])]),
     ]));
@@ -700,11 +712,13 @@
                 }
                 again();
               } })])) : null]);
+      const lineText = lineNote(x);
       return h('article', { class: 'suggestion' }, [
         h('label', { class: 'check big' }, [h('input', { type: 'checkbox', checked: !!checked[x.key], 'aria-label': 'Include: ' + x.title, onchange: (ev) => { checked[x.key] = ev.target.checked; } }), h('span', { class: 'rank num', text: String(x.rank) })]),
         h('div', { class: 'suggestion-body' }, [
           action,
           h('p', { class: 'reason', text: reason }),
+          lineText ? h('p', { class: 'line-note', text: lineText }) : null,
           caveat ? tagEls([caveat]) : null,
           more('card-' + x.key, 'More', [
             h('p', { class: 'why' }, ['Now ', h('b', { text: x.current }), ' · ' + x.title + (x.amount ? ' · ' + x.amount : '') + (x.fix ? ' · ' + x.effect : (x.targetKey === 'pace' ? ' · For: ' : ' · Fixes: ') + found.join('; ') + (x.cost ? ' · Cost: ' + lower(x.cost) : ''))]),
@@ -716,6 +730,22 @@
         h('div', { class: 'suggestion-side' }, [confTag(x.confidence)]),
       ]);
     };
+    // Show both: a line habit in a corner of the same speed band as the finding a change is for. The change stays as it is.
+    const ln = A().lineFor(s), habitsNow = ln && ln.habits ? ln.habits.items : [];
+    const LINE_SAY = { speed: 'carry less speed through the middle than your quickest passes at', radius: 'run a tighter arc than your quickest passes at',
+      position: 'sit on a different line from your quickest passes at', turnin: 'turn in at a different point from your quickest passes at' };
+    const andList = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]);
+    let lineSaid = false; // once is enough: the first change in a matching speed band carries it
+    function lineNote(x) {
+      if (!habitsNow.length || lineSaid) return '';
+      const bands = new Set(an.findings.filter((f) => (x.findingIds || []).indexOf(f.id) >= 0 && ['low', 'medium', 'high'].indexOf(f.band) >= 0).map((f) => f.band));
+      if (!bands.size) return '';
+      const by = new Map();
+      for (const hb of habitsNow) if (bands.has(hb.band)) (by.get(hb.kind) || by.set(hb.kind, []).get(hb.kind)).push(hb.name);
+      if (!by.size) return '';
+      lineSaid = true;
+      return 'Line: you also ' + Array.from(by, ([k, names]) => LINE_SAY[k] + ' ' + andList(names)).slice(0, 2).join('; and ') + '.';
+    }
     const order = adv.suggestions.filter((x) => byDefault.has(x.key)).concat(adv.suggestions.filter((x) => !byDefault.has(x.key)));
     const first = order.slice(0, 3), later = order.slice(3);
     const nameIn = h('input', { type: 'text', class: 'text', value: (s.setup ? s.setup.name : 'Setup') + ' – revised', 'aria-label': 'Name for the revised setup' });
@@ -741,10 +771,16 @@
 
     /* --- 4. or change the driving --- */
     // Oversteer that starts with the driver's feet: the first tip for each, the rest one click away.
-    if (adv.driving && adv.driving.length) {
+    // Line habits join them, ranked by the time your own quick passes are worth (the tips carry no figure).
+    const driveRows = (adv.driving || []).map((d) => ({ gain: null, li: () => h('li', {}, [h('b', { text: d.tips[0] + ' ' }), h('span', { class: 'evidence', text: 'For ' + lower(d.finding) + '.' })]) }))
+      .concat(habitsNow.map((x) => ({ gain: x.gain, li: () => h('li', {}, [h('b', { text: x.action + ' ' }), h('span', { class: 'evidence', text: x.detail })]) })))
+      .map((r, i) => ({ r, i })).sort((a, b) => ((b.r.gain || 0) - (a.r.gain || 0)) || a.i - b.i).map((o) => o.r);
+    if (driveRows.length) {
+      const nWhy = (adv.driving || []).length + habitsNow.length;
       doNext.push(h('div', { class: 'drive-first' }, [h('h3', { text: 'Or change the driving' }),
-        h('ul', { class: 'plain' }, adv.driving.slice(0, 2).map((d) => h('li', {}, [h('b', { text: d.tips[0] + ' ' }), h('span', { class: 'evidence', text: 'For ' + lower(d.finding) + '.' })]))),
-        more('drive-why', 'Why, and every tip (' + adv.driving.length + ')', [h('ul', { class: 'plain' }, adv.driving.map((d) => h('li', {}, [h('b', { text: d.finding + '. ' }), d.text + ' ', h('span', { class: 'evidence', text: 'Try: ' + d.tips.join(' ') })])))]),
+        h('ul', { class: 'plain' }, driveRows.slice(0, 2).map((r) => r.li())),
+        more('drive-why', 'Why, and every tip (' + nWhy + ')', [h('ul', { class: 'plain' }, (adv.driving || []).map((d) => h('li', {}, [h('b', { text: d.finding + '. ' }), d.text + ' ', h('span', { class: 'evidence', text: 'Try: ' + d.tips.join(' ') })]))
+          .concat(habitsNow.map((x) => h('li', {}, [h('b', { text: x.action + ' ' }), x.detail + ' ', h('span', { class: 'evidence', text: 'Against your three quickest passes there across the runs loaded.' })]))))]),
         h('button', { class: 'link', type: 'button', text: 'All driving advice', onclick: () => { A().state.tab = 'technique'; A().renderAll(); } })]));
     }
     view().appendChild(h('section', { class: 'panel' }, doNext));
@@ -1094,7 +1130,8 @@
       ]);
     };
     const lapList = tech.laps.length ? (tech.laps.length === 1 ? 'Lap ' : 'Laps ') + capped(tech.laps.map(String), 5) + (tech.laps.length > 1 ? ' compared with each other' : '') : null;
-    const first = tech.items.slice(0, 3), later = tech.items.slice(3);
+    const ln = A().lineFor(s), items = withLine(tech.items, ln);
+    const first = items.slice(0, 3), later = items.slice(3);
     view().appendChild(h('section', { class: 'panel' }, [
       lapList || best ? h('p', { class: 'where' }, [lapList || '', best ? (lapList ? ' · ' : '') + 'best ' : '', best ? h('b', { class: 'num', text: U.fmtLap(best) }) : null,
         tech.ideal && tech.ideal.gain > 0 ? ' · your best sections add up to ' : '', tech.ideal && tech.ideal.gain > 0 ? h('span', { class: 'num', text: U.fmtLap(tech.ideal.time) }) : null]) : null,
@@ -1117,6 +1154,8 @@
         ]);
       })) : h('p', { class: 'empty', text: 'No handling problem found, so nothing to drive around.' }),
     ]));
+    const lineSec = linePanel(s, ln);
+    if (lineSec) rest.push(more('tech-line', lineSec.summary, lineSec.children));
     if (an.tyreTemps) {
       const t = tyrePanel(s, an.tyreTemps);
       rest.push(more('tyres', t.summary, t.children, { open: t.outside }));
@@ -1125,6 +1164,53 @@
       tech.laps.length ? h('p', { class: 'hint', text: (tech.laps.length === 1 ? 'Lap ' : 'Laps ') + tech.laps.join(', ') + (tech.laps.length > 1 ? ', compared with each other.' : '.') }) : null,
       tech.items.length ? h('ul', { class: 'plain' }, tech.items.map((x) => h('li', {}, [h('b', { text: x.title + ': ' }), x.evidence]))) : null]));
     view().appendChild(h('section', { class: 'panel sections' }, rest));
+  }
+
+  /* ---------- the line (line.js) ---------- */
+
+  /* Line habits as technique items: one card per corner. A habit for a corner the "best sections" card already names is
+     merged into that card's how; the rest join the list, ranked by gain with the items already there. */
+  function withLine(items, ln) {
+    const hb = ln && ln.habits ? ln.habits.items : [];
+    if (!hb.length) return items;
+    const out = items.map((x) => Object.assign({}, x)), merged = new Set();
+    const ideal = out.find((x) => x.id === 'ideal');
+    if (ideal) for (const x of hb) if ((ideal.corners || []).indexOf(x.name) >= 0) { ideal.how += ' ' + x.action; merged.add(x.name); }
+    for (const x of hb) {
+      if (merged.has(x.name)) continue;
+      out.push({ id: 'line-' + x.name, area: 'Line', gain: x.gain, corners: [x.name], confidence: x.of >= 10 ? 'medium' : 'low', title: 'Line through ' + x.name,
+        detail: x.detail, how: x.action, evidence: 'Against your three quickest passes through ' + x.name + ' across the runs loaded, each judged against its own run.' });
+    }
+    return out.map((x, i) => ({ x, i })).sort((a, b) => ((b.x.gain || 0) - (a.x.gain || 0)) || a.i - b.i).map((o) => o.x);
+  }
+
+  /* "Your line, corner by corner": this run against your quickest passes. */
+  function linePanel(s, ln) {
+    if (!s.corners || !s.corners.length || !s.ch.x) return null;
+    const ref = ln && ln.ref, n = s.corners.length, sp = (ms) => A().speed(ms), unit = A().speedUnit();
+    const summary = 'Your line, corner by corner (' + n + (n === 1 ? ' corner)' : ' corners)');
+    if (!ref || !ref.corners.length || !ref.corners.some((c) => c.passes >= STA.line.QUICK)) {
+      return { summary, children: [h('p', { class: 'empty', text: 'Not enough passes yet: the line needs ' + STA.line.MIN_PASSES + ' passes per corner. Load more runs of this car at this track.' })] };
+    }
+    const pos = { offTurnIn: 'turn-in', offApex: 'the apex', offOut: 'the exit' };
+    const md = (a) => { const b = a.filter((v) => typeof v === 'number' && isFinite(v)); return b.length ? U.median(b) : null; };
+    const rows = ref.corners.map((c) => {
+      const mine = c.all.filter((p) => p.sid === s.id), q = c.quick, bits = [];
+      if (q && mine.length) {
+        const v = md(mine.map((p) => p.minSpeed)), r = md(mine.map((p) => p.minRadius));
+        if (v != null) bits.push('slowest ' + U.fmtDelta(sp(v - q.minSpeed), 0) + ' ' + unit);
+        if (r != null && q.minRadius) bits.push('arc ' + U.fmtDelta(Math.round((r / q.minRadius - 1) * 100), 0) + '%');
+        for (const k of Object.keys(pos)) { const o = md(mine.map((p) => p[k])); if (o != null && q[k] != null && Math.abs(o - q[k]) >= STA.line.POS_M) bits.push(Math.abs(o - q[k]).toFixed(1) + ' m nearer the ' + (o < q[k] ? 'outside' : 'inside') + ' at ' + pos[k]); }
+      }
+      return { name: c.name, passes: c.settled ? String(c.passes) : c.passes < STA.line.MIN_PASSES ? c.passes + ' of ' + STA.line.MIN_PASSES + ' passes' : c.passes + ', not settled',
+        run: !c.settled ? '' : mine.length ? bits.join(', ') || 'same as your quickest passes' : 'not driven this run',
+        _cls: c.settled ? '' : 'muted' };
+    });
+    return { summary, children: [
+      h('p', { class: 'hint', text: 'Your quickest passes: the three quickest through each corner across the runs loaded, each judged against its own run, so a quicker setup or a lighter tank does not pick them. '
+        + 'A difference under 1 m across the road is inside your own lap-to-lap scatter and is not shown. Speed at the slowest point and the width of the arc are the two that went with time on your recordings.' }),
+      table([{ key: 'name', label: 'Corner' }, { key: 'passes', label: 'Passes', num: true }, { key: 'run', label: 'This run against your quickest passes' }], rows, { cls: 'line-table' }),
+    ] };
   }
 
   /* Tyre temperatures: the window, where each tyre heats up, and how the runs warmed up. */

@@ -152,6 +152,27 @@
     return state.tech.get(session.id);
   }
 
+  /* The line (line.js): the active session first (its corners and frame), then the other loaded runs of the same sim, car
+     and track in driven order. Worked out only when a tab that shows it asks, and kept for that set of sessions. */
+  function lineFor(session) {
+    if (!STA.line || !session || !session.refLap || !session.corners || !session.corners.length || !session.ch.x) return null;
+    const others = state.sessions.filter((x) => x !== session && x.meta.sim === session.meta.sim && STA.library.sameCar(x.meta.car, session.meta.car) && STA.library.sameTrack(x.trackName, session.trackName) && x.refLap && x.ch.x)
+      .sort((a, b) => (a.meta.recordedAt || 0) - (b.meta.recordedAt || 0));
+    const list = [session].concat(others), key = list.map((x) => x.id).join('|');
+    if (!state.line) state.line = new Map();
+    if (!state.line.has(key)) {
+      let out = null;
+      try {
+        // The computed line (STA.line.ideal) is not worked out or shown: see the head of line.js for why.
+        const ref = STA.line.reference(list);
+        out = { ref, habits: STA.line.habits(session, ref), sessions: list, sid: session.id };
+      } catch (e) { out = null; if (root.console) console.error(e); }
+      state.line.set(key, out);
+      while (state.line.size > 4) state.line.delete(state.line.keys().next().value);
+    }
+    return state.line.get(key);
+  }
+
   function say(kind, text) {
     state.messages.unshift({ kind, text, id: U.uid('m') });
     state.messages = state.messages.slice(0, 6);
@@ -684,5 +705,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);

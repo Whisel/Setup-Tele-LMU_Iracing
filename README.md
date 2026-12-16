@@ -604,6 +604,50 @@ for exit oversteer, squeeze the throttle and take a gear higher; and so on. Use 
 a setup change did not do what was expected, when the setting you need is at its limit, or
 in a fixed-setup series.
 
+## Your line through each corner
+
+The app works out a reference line for each corner from your own driving and tells you where
+this run differs from it in a way that costs time.
+
+- **The reference: your quickest passes.** For each corner, the three quickest passes across
+  the runs you have loaded for that car and track. Each pass is judged against its own run's
+  typical time through that corner, so a run with a better setup or less fuel does not supply
+  all three. Laps in a tow or following another car are left out. A corner needs 15 passes,
+  and a reference that has stopped moving, before anything is said about it; until then the
+  table shows "9 of 15 passes".
+- **What it tells you.** Where you are slower at the slowest point of a corner (by 1 m/s or
+  more), or on a tighter arc (by 10% or more), than your quickest passes on more than half of
+  this run's passes: "C7: carry more speed through the middle. Your quickest passes there are
+  5 km/h faster at the slowest point. You were slower there on 23 of 34 passes this run."
+  These join "On the next lap" on the Driving technique tab, ranked by what your own quick
+  passes are worth in seconds.
+- **Beside the setup advice.** On the Setup advice tab the same items can appear under "Or
+  change the driving", and a setup change aimed at the same kind of corner carries one line:
+  "Line: you also carry less speed through the middle than your quickest passes at C7." The
+  setup changes themselves, their order and their weight do not change.
+- **The table.** Driving technique → "Your line, corner by corner": every corner, with this
+  run's speed at the slowest point, arc, and any difference of 1 m or more across the road at
+  turn-in, the apex or the exit.
+- **On the map.** Track map → tick "Your quickest passes" to draw the reference over the lap.
+
+Why it says so little about where the car is across the road: on the owner's recordings (40
+corners, 30 to 77 passes each) a quicker pass had more speed at its slowest point in 21
+corners and a wider arc in 10 of the 11 where the arc showed anything. Where the car sat
+across the road at turn-in, apex or exit mostly did not go with time, and a wider exit went
+with slower passes in 7 of 9 corners. The driver's own lap-to-lap scatter across the road is
+about 0.5 m, so nothing under 1 m is shown, and position alone is never turned into
+something to do. The recordings also cannot tell "drove a different line" from "the car
+would not hold the line", so no line difference is blamed on the setup.
+
+**A computed ideal line is not shown.** One was built (the line of least curvature inside
+the known road: the road you have used in iRacing, the real track edges in Le Mans Ultimate)
+and then checked against the driver's own quickest passes. It had a tighter smallest radius
+than those passes at 3 of 6 corners at Tsukuba, 5 of 8 at Oran Park and 5 to 7 of 11 at
+Fuji. Least curvature over a whole lap trades one corner against the next and knows nothing
+about what the car can do, so calling it the ideal line would send a driver to a slower
+line. The solver stays in `js/analysis/line.js`, tested, for when there is a lap-time model
+to drive it: a speed profile from the car's own measured grip, braking and power limits.
+
 ## Lap time is the yardstick
 
 The goal is a faster lap, so that is what every change is measured against.
@@ -953,6 +997,17 @@ you make is learned from like any other when its direction can be read: a word (
 guessed at.
 
 ## Known limits
+
+- **The line reference only uses the runs loaded now.** Raw telemetry is not stored, so
+  passes from earlier visits are not kept; load the runs of a car at a track together to
+  give each corner its 15 passes. On the owner's recordings one corner in fourteen had not
+  settled after 55 passes.
+- **The turn-in point is not reported in multi-apex or flat corners** (it varies by 40 m or
+  more there), and "early or late apex" is not reported at all: it could not be measured
+  repeatably.
+- **iRacing records no track edges**, so how much road is left unused cannot be known. Le
+  Mans Ultimate records them (`Track Edge`); the app keeps the channel but does not use it
+  yet.
 
 - **Tow and traffic are iRacing only.** Le Mans Ultimate's own recording has a "Time Behind
   Next" channel, but it is the gap to the car one place ahead in the standings, not the
