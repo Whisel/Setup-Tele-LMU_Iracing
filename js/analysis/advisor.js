@@ -289,7 +289,10 @@
     // scaled the way its rank is. Never for something the driver felt.
     for (const f of analysis.findings || []) {
       const k = f.costK != null && f.costK < 1 && !f.felt && !f.agreed ? f.costK : 1;
-      const w = (f.raw != null ? f.raw : f.severity || 0) * k;
+      // A rear that comes round on a lift in corners where the front pushes follows the push (handling.js): it is
+      // protected at its reduced weight, so it does not veto the cure for the push that causes it.
+      const lifted = f.kind === 'oversteer' && f.cause === 'lift' && f.follows;
+      const w = (f.raw != null && !lifted ? f.raw : f.severity || 0) * k;
       if ((f.kind === 'wheelspin' && f.axle !== 'front') || f.kind === 'traction' || (f.kind === 'oversteer' && f.cause === 'power' && f.phase !== 'entry')) { st.exit.power = Math.max(st.exit.power, w); continue; }
       if ((f.kind !== 'understeer' && f.kind !== 'oversteer') || !st[f.phase]) continue;
       const side = f.kind === 'understeer' ? 'us' : 'os';
@@ -697,8 +700,11 @@
       // included) and leave the rear axle, the differential and the brake bias alone.
       const frontAxle = (x) => x.axle === 'front' || (x.axle === '@' && f.axle === 'front');
       if (f.first) list = list.filter(frontAxle);
-      // Taking back an earlier change that made this worse comes before anything new.
-      if (!f.option) list = undoFor(f, trail, analysis).concat(list);
+      // Taking back an earlier change that made this worse comes before anything new. For a push on a car whose rear
+      // lets go on its own (keepRear, handling.js) it keeps the promise the finding makes: nothing that takes grip
+      // from the rear (an independent review found "stiffen the rear bar" offered back for such a push). Where the
+      // rear only steps out on the throttle, a rear bar softened for that slide is still offered back, as before.
+      if (!f.option) list = undoFor(f, trail, analysis).filter((x) => !f.keepRear || frontAxle(x)).concat(list);
       let taken = 0;
       const unavailable = [], contestedHere = [], heldHere = [];
       const tradable = f.kind === 'understeer' || f.kind === 'oversteer' || f.kind === 'wheelspin' || f.kind === 'traction';
@@ -841,10 +847,15 @@
     for (const s of suggestions) if (!s.fix && s.findingIds.length && s.findingIds.every((id) => waits.has(id))) s.rearFirst = true;
     // A change that works against something the driver felt goes below the ones that do not.
     for (const s of suggestions) if (s.againstFelt && !s.yours && !s.fix) { s.primary = false; s.score *= 0.5; }
+    // One the driver's own lap record leans against (he moved it the other way and the laps did not get slower) stays
+    // in the list, tagged, but goes last with the changes that have not worked on this car: in both cases his own
+    // runs argue against it. Until 16 Dec 2026 it kept its first-choice place, so "move brake bias forward" stayed in
+    // the top three after three steps rearward that each left the laps as quick or quicker.
+    for (const s of suggestions) if (s.lapAgainst && !s.yours && !s.fix && !s.undo) { s.primary = false; s.lapLast = true; }
     // Cures for something not shown to cost time (cost.js) stay available but go last and are not first choices.
     const doubted = new Set(analysis.findings.filter((f) => f.cost && f.cost.verdict === 'quicker' && !f.felt && !f.agreed).map((f) => f.id));
     for (const s of suggestions) if (!s.fix && !s.yours && s.findingIds.length && s.findingIds.every((id) => doubted.has(id))) { s.doubt = true; s.primary = false; }
-    const tier = (s) => (s.fix ? 3 : s.demoted ? 0 : s.doubt ? 0.25 : s.rearFirst ? 0.5 : s.primary ? 2 : 1);
+    const tier = (s) => (s.fix ? 3 : s.demoted || s.lapLast ? 0 : s.doubt ? 0.25 : s.rearFirst ? 0.5 : s.primary ? 2 : 1);
     suggestions.sort((a, b) => tier(b) - tier(a) || b.score - a.score);
     suggestions.forEach((s, i) => { s.rank = i + 1; });
     // Which part of the run each change is for (stint.js marks the findings).

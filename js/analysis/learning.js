@@ -56,9 +56,11 @@
   const lower = (t) => String(t || '').replace(/^./, (c) => c.toLowerCase());
 
   /* The version of what a snapshot's findings mean. Raised when a finding is measured differently (5: locking means the
-     axle, not one inside wheel), so a record made before is not compared finding for finding with one made after:
-     "rear locking: gone" would be the definition changing, not the car. Lap times are compared across versions. */
-  const SNAPSHOT_V = 5;
+     axle, not one inside wheel; 6: turning the car in on the brakes, and a wheel spinning with the rear at its normal
+     angle, are no longer the rear sliding, and a push is no longer held back by a smaller slide), so a record made
+     before is not compared finding for finding with one made after: "entry oversteer: gone" would be the definition
+     changing, not the car. Lap times are compared across versions. */
+  const SNAPSHOT_V = 6;
 
   /* What to keep from a session so later sessions can be compared with it. */
   function snapshot(session, an, tech) {

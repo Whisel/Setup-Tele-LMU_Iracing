@@ -91,16 +91,27 @@ function drive(opts) {
     const slowCorner = out.v[j] < 28 && Math.abs(a) > 1.0;
     if (opts.looseExit && slowCorner && out.ax[j] > 0.3) { rear += 7 * opts.looseExit; s -= Math.sign(a) * RATIO * 7 * opts.looseExit; }
     // opts.looseEntry: the rear slides on the way into slow corners, while the car is still slowing down.
-    if (opts.looseEntry && out.v[j] < 40 && Math.abs(a) > 1.0 && out.ax[j] < -0.5) { rear += 7 * opts.looseEntry; s -= Math.sign(a) * RATIO * 7 * opts.looseEntry; }
+    // opts.looseOn: the laps (counted from 0) on which looseEntry happens; every lap when it is not given.
+    if (opts.looseEntry && (!opts.looseOn || opts.looseOn.includes(out.lap[j])) && out.v[j] < 40 && Math.abs(a) > 1.0 && out.ax[j] < -0.5) { rear += 7 * opts.looseEntry; s -= Math.sign(a) * RATIO * 7 * opts.looseEntry; }
+    // opts.looseLift: the rear comes round through the middle of slow corners with both pedals released (the car is
+    // coasted there: see thr below). opts.looseOn limits it to some laps, as for looseEntry.
+    const coasting = opts.looseLift && slowCorner && Math.abs(out.ax[j]) <= 0.3;
+    if (coasting && (!opts.looseOn || opts.looseOn.includes(out.lap[j]))) { rear += 7 * opts.looseLift; s -= Math.sign(a) * RATIO * 7 * opts.looseLift; }
     yawRate[j] = out.v[j] * out.kap[j]; velX[j] = out.v[j];
+    // opts.rotate: the car yaws faster than its path curves, the steering what the corner needs: while it is slowing
+    // into a corner (turned in on the brakes), or with opts.rotateOn === 'power' under power out of slow corners (a
+    // driven wheel spinning). opts.rotateRear puts the rear that much past its normal angle while it does (0.6 = 1.6
+    // times). Near its normal angle this is not a slide.
+    const turning = opts.rotate && (opts.rotateOn === 'power' ? slowCorner && out.ax[j] > 0.3 : Math.abs(a) > 1.0 && out.ax[j] < -0.5);
+    if (turning) { yawRate[j] *= 1 + opts.rotate; rear *= 1 + (opts.rotateRear || 0); }
     velY[j] = ARM * yawRate[j] - Math.tan(rear * RAD * Math.sign(a)) * out.v[j];
     steer[j] = s;
-    thr[j] = out.ax[j] > 0.3 ? 1 : out.ax[j] > -0.5 ? 0.35 : 0;
+    thr[j] = out.ax[j] > 0.3 ? 1 : out.ax[j] > -0.5 ? (coasting ? 0 : 0.35) : 0;
     brk[j] = out.ax[j] < -1 ? Math.min(1, -out.ax[j] / (1.6 * G)) : 0;
     gear[j] = Math.max(1, Math.min(6, 1 + Math.floor(out.v[j] / 14)));
     rpm[j] = 3500 + ((out.v[j] % 14) / 14) * 4000;
   }
-  return { track, hz: opts.hz, n: m, t: out.t, dist: out.dist, lap: out.lap, speed: out.v, x: out.x, y: out.y, longAccel: out.ax, latG, steer, thr, brk, gear, rpm, yawRate, velX, velY, slip: !!opts.slip || !!opts.looseExit || !!opts.looseEntry,
+  return { track, hz: opts.hz, n: m, t: out.t, dist: out.dist, lap: out.lap, speed: out.v, x: out.x, y: out.y, longAccel: out.ax, latG, steer, thr, brk, gear, rpm, yawRate, velX, velY, slip: !!opts.slip || !!opts.looseExit || !!opts.looseEntry || !!opts.rotate || !!opts.looseLift,
     lastLap: out.lastLap, trueLaps, cross, length };
 }
 

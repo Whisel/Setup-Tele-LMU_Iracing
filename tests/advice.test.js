@@ -289,7 +289,7 @@ test('a rear that steps out and is caught is reported as oversteer, where it hap
   const exit = STA.handling.analyse(await sessionOf({ looseExit: 1 }));
   const os = exit.findings.filter((f) => f.kind === 'oversteer');
   assert.ok(os.length >= 1 && os.every((f) => f.phase === 'exit' && f.band === 'low' && f.measured), JSON.stringify(os.map((f) => f.id)));
-  assert.match(os[0].detail, /^Rear slides: at a bigger slip angle than the front for \d+% of the time near the limit \(rear up to 1\d°, normally \d°\)\.$/);
+  assert.match(os[0].detail, /^Rear lets go for \d+% of the time near the limit: far beyond its normal slip angle, or ahead of the front and well past it or on opposite lock \(rear up to 1\d°, normally \d°\)\.$/);
   assert.ok(os.every((f) => /laps\.$/.test(f.evidence)));
   assert.ok(!exit.findings.some((f) => f.kind === 'understeer'));
   // without the velocity channels the older steering-only reading is used, as before
@@ -297,14 +297,106 @@ test('a rear that steps out and is caught is reported as oversteer, where it hap
   assert.strictEqual(plain.balance.slide, undefined);
 });
 
-test('understeer next to a rear that is loose on its own: the rear comes first and no cure for the front may loosen it', async () => {
+test('turning the car in on the brakes is not a slide: a car that pushes is not given changes for the rear', async () => {
+  // The car yaws faster than its path while it slows into the corner (trail braking), the rear at its normal angle and
+  // the steering what the corner needs. Until 16 Dec 2026 this read as the rear sliding, outranked the push and held it back.
+  const turned = STA.handling.analyse(await sessionOf({ rotate: 0.3 }));
+  assert.ok(turned.balance.slide, 'the rear slip angle is measured');
+  assert.deepStrictEqual(turned.findings.filter((f) => f.kind === 'oversteer').map((f) => f.id), []);
+  const s = await sessionOf({ rotate: 0.3, understeer: 0.8 }), an = STA.handling.analyse(s);
+  assert.deepStrictEqual(an.findings.filter((f) => f.kind === 'oversteer').map((f) => f.id), []);
+  const us = an.findings.filter((f) => f.kind === 'understeer');
+  assert.ok(us.length >= 1 && us.every((f) => f.severity === f.raw && !f.rearFirst), JSON.stringify(us.map((f) => [f.id, f.severity, f.raw])));
+  const adv = STA.advisor.advise(an, s.setup, {}), offered = adv.suggestions.map((x) => x.blockKey);
+  assert.ok(adv.suggestions[0].findingIds.some((id) => id.indexOf('us-') === 0), 'first change is for the push: ' + adv.suggestions[0].title);
+  assert.ok(!offered.includes('brakeBias||+') && !offered.includes('toe|rear|+') && !offered.includes('arb|rear|-'), 'nothing that settles the rear and adds understeer: ' + offered.join(', '));
+});
+
+test('the rear ahead of the front counts as a slide only when it is clearly past its normal angle', async () => {
+  const cells = async (o) => { const an = STA.handling.analyse(await sessionOf(o)); return { an, c: an.balance.slide.cells }; };
+  const share = (r, key) => (r.c[key] ? r.c[key].share : 0);
+  // on the brakes: about 1.4 times normal is still the car being turned in; about 1.65 times is the rear letting go
+  const a = await cells({ rotate: 0.3, rotateRear: 0.2 }), b = await cells({ rotate: 0.3, rotateRear: 0.45 });
+  assert.deepStrictEqual(a.an.findings.filter((f) => f.kind === 'oversteer').map((f) => f.id), []);
+  assert.strictEqual(share(a, 'mid|low') + share(a, 'entry|low'), 0);
+  const os = b.an.findings.filter((f) => f.kind === 'oversteer');
+  assert.ok(os.length >= 1 && os.every((f) => f.measured && f.cause === 'braking'), JSON.stringify(b.an.findings.map((f) => [f.id, f.cause])));
+  // with the throttle on: 1.3 times is enough (a rear pushed past the front by the power); under that it is a wheel spinning
+  const c = await cells({ rotate: 0.3, rotateOn: 'power', rotateRear: 0.1 }), d = await cells({ rotate: 0.3, rotateOn: 'power', rotateRear: 0.2 });
+  assert.strictEqual(share(c, 'exit|low'), 0);
+  assert.ok(share(d, 'exit|low') > 0.03, 'counted at 1.4 times normal under power: ' + share(d, 'exit|low'));
+  // the same 1.4 times on the brakes is not
+  assert.strictEqual(share(await cells({ rotate: 0.3, rotateRear: 0.2 }), 'exit|low'), 0);
+});
+
+test('a rear that comes round on a lift follows a bigger push in the same corners, and leads when it is the bigger problem', async () => {
+  const flags = (an) => an.findings.filter((f) => /steer/.test(f.kind));
+  // the front pushes out of every slow corner; on one lap of four the rear comes round there with both pedals released
+  const big = flags(STA.handling.analyse(await sessionOf({ looseLift: 1, looseOn: [1], understeer: 0.8 })));
+  const push = big.find((f) => f.id === 'us-exit-low'), slide = big.find((f) => f.id === 'os-exit-low');
+  assert.ok(push && slide && slide.cause === 'lift', JSON.stringify(big.map((f) => [f.id, f.cause])));
+  assert.ok(push.first && push.keepRear && !push.rearFirst && push.severity === push.raw, 'the push keeps its weight');
+  assert.deepStrictEqual(slide.follows, ['us-exit-low']);
+  assert.ok(slide.severity < slide.raw && slide.raw < push.raw);
+  assert.match(slide.causeText, /a driver waiting on a pushing front lifts to make the car turn, and the rear comes round\. Cure the push first/);
+  assert.match(push.evidence, /The rear comes round here when you lift, so only front-axle changes are offered/);
+  assert.ok(!/settle the rear first/.test(push.evidence));
+  // the same slide next to a small push: the rear is the bigger problem and comes first
+  const small = flags(STA.handling.analyse(await sessionOf({ looseLift: 1, looseOn: [1], understeer: 0.2 })));
+  const push2 = small.find((f) => f.id === 'us-exit-low'), slide2 = small.find((f) => f.id === 'os-exit-low');
+  assert.ok(push2 && slide2 && !slide2.follows && slide2.severity >= push2.raw);
+  assert.ok(push2.rearFirst && !push2.first && push2.severity < push2.raw && /that is the bigger problem: settle the rear first/.test(push2.evidence));
+});
+
+test('rear wheelspin follows a push only in the corners that push', async () => {
+  // the rear wheels turn 10% faster than the fronts under power, where `where` says
+  const spin = (where) => (run) => ({ cols: [['LFspeed', 4, 'm/s', (j) => run.speed[j]], ['RFspeed', 4, 'm/s', (j) => run.speed[j]],
+    ['LRspeed', 4, 'm/s', (j) => run.speed[j] * (where(run, j) ? 1.1 : 1)], ['RRspeed', 4, 'm/s', (j) => run.speed[j] * (where(run, j) ? 1.1 : 1)]] });
+  const outOfSlow = (run, j) => run.thr[j] > 0.5 && run.speed[j] < 36, inQuick = (run, j) => run.thr[j] > 0.5 && run.speed[j] >= 38 && run.speed[j] < 55 && Math.abs(run.latG[j]) > 1.0;
+  const withSpin = async (opts, where) => { const run = simLib.drive(Object.assign({ laps: 4, grips: [1, 1, 1, 1], slip: true }, opts));
+    return STA.handling.analyse(STA.session.fromIbt(await STA.ibt.read(mkIbt(run, spin(where)(run)), { want: STA.session.IBT_WANT }), { name: 'run.ibt' })); };
+  const ws = (an) => an.findings.find((f) => f.kind === 'wheelspin');
+  // no push: the wheelspin stands as it is
+  const alone = ws(await withSpin({}, outOfSlow));
+  assert.ok(alone && !alone.follows && alone.raw == null);
+  // the front pushes through the slow corners the car then spins its wheels out of: the wheelspin follows the push
+  const after = await withSpin({ understeer: 0.8 }, outOfSlow), w = ws(after);
+  assert.ok(w && w.follows && w.follows.includes('us-mid-low'), JSON.stringify(w && w.follows));
+  assert.strictEqual(w.raw, alone.severity);
+  assert.ok(Math.abs(w.severity - 0.6 * w.raw) < 0.002, 'at 0.6 of its weight, with no further cap: ' + w.severity);
+  assert.match(w.evidence, /The front also pushes earlier in these corners \(mid-corner understeer in slow corners\): cure that first/);
+  // the same push, but the wheels spin in the quicker corners, which do not push: left alone
+  const away = ws(await withSpin({ understeer: 0.8 }, inQuick));
+  assert.ok(away && !away.follows && away.raw == null, JSON.stringify(away && [away.severity, away.follows]));
+});
+
+test('a push with a rear that lets go less than the front pushes: the push comes first, cured from the front axle', async () => {
+  // the rear slides on the way in on one lap of four; the front pushes through the middle of every slow corner
+  const s = await sessionOf({ looseEntry: 0.6, looseOn: [1], understeer: 0.8 }), an = STA.handling.analyse(s);
+  const us = an.findings.filter((f) => f.kind === 'understeer'), os = an.findings.filter((f) => f.kind === 'oversteer');
+  assert.ok(us.length >= 1 && os.length >= 1, JSON.stringify(an.findings.map((f) => f.id)));
+  assert.ok(os.every((f) => f.severity < 1), 'the slide is there, and is the smaller problem');
+  assert.ok(us.every((f) => f.first && !f.rearFirst && f.severity === f.raw), 'the push keeps its weight');
+  assert.ok(us.some((f) => /The rear also lets go in this part of the corner, but less than the front pushes, so only front-axle changes are offered/.test(f.evidence)));
+  assert.ok(Math.max(...us.map((f) => f.severity)) > Math.max(...os.map((f) => f.severity)), 'the push outranks the slide');
+  const adv = STA.advisor.advise(an, s.setup, {});
+  assert.ok(adv.suggestions[0].findingIds.some((id) => id.indexOf('us-') === 0), 'first change is for the push: ' + adv.suggestions[0].title);
+  for (const x of adv.suggestions.filter((x) => x.findingIds.every((id) => id.indexOf('us-') === 0))) assert.ok(x.axle === 'front', 'a change for the push is on the front axle: ' + x.blockKey);
+  assert.ok(adv.suggestions.some((x) => x.findingIds.some((id) => id.indexOf('os-') === 0)), 'the slide is still answered');
+});
+
+test('understeer next to a rear that is loose on its own and the bigger problem there: the rear comes first and no cure for the front may loosen it', async () => {
   // the rear slides on the way in, while the car is still slowing down: nothing to do with the throttle
   const s = await sessionOf({ looseEntry: 1, understeer: 0.8 }), an = STA.handling.analyse(s);
   const us = an.findings.filter((f) => f.kind === 'understeer'), os = an.findings.filter((f) => f.kind === 'oversteer');
   assert.ok(us.length >= 1 && os.length >= 1, JSON.stringify(an.findings.map((f) => f.id)));
   assert.ok(os.every((f) => f.cause === 'braking' && /on the brakes/.test(f.causeText)), JSON.stringify(os.map((f) => [f.id, f.cause])));
-  assert.ok(us.every((f) => f.rearFirst && !f.first && /settle the rear first/.test(f.evidence)));
-  assert.ok(Math.max(...os.map((f) => f.severity)) > Math.max(...us.map((f) => f.severity)), 'the sliding rear outranks the understeer');
+  // where the rear slides (into and through the middle of the corner) the push waits for it
+  const there = us.filter((f) => os.some((o) => o.phase === f.phase && o.band === f.band)), away = us.filter((f) => !there.includes(f));
+  assert.ok(there.length >= 1 && there.every((f) => f.rearFirst && !f.first && f.severity < f.raw && /that is the bigger problem: settle the rear first/.test(f.evidence)), JSON.stringify(us.map((f) => [f.id, f.rearFirst, f.first])));
+  // a push in a part of the corner where the rear holds keeps its weight, with front-axle changes only
+  assert.ok(away.every((f) => f.first && !f.rearFirst && f.severity === f.raw && /The rear also lets go elsewhere in the corner, so only front-axle changes are offered/.test(f.evidence)));
+  assert.ok(Math.max(...os.map((f) => f.severity)) > Math.max(...there.map((f) => f.severity)), 'the sliding rear outranks the understeer in the same part of the corner');
   const adv = STA.advisor.advise(an, s.setup, {});
   const offered = adv.suggestions.map((x) => x.blockKey);
   assert.deepStrictEqual(offered.filter((k) => REAR_LOOSENING.includes(k)), [], 'offered: ' + offered.join(', '));

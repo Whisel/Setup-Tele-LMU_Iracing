@@ -16,9 +16,13 @@
    error of 0.3 m moves the result by about half a degree in a hairpin). The slip of the
    front axle follows from the steering:  steer − K·yawRate/speed  is the front slip minus
    the rear slip, in steering-wheel degrees. A sample counts as the rear sliding when the
-   rear is at a bigger slip angle than the front, or far beyond the angle it normally
-   works at. Oversteer is reported from how often that happens, not from an average, so
-   a car that steps out and is caught shows up even when most of the corner is tidy.
+   rear is far beyond the angle it normally works at, or when it is at a bigger slip angle
+   than the front and either the driver is on opposite lock or the rear is clearly past
+   its normal angle (1.3 times with the throttle on, 1.5 times on the brakes or off the
+   pedals). The rear at a bigger angle than the front near its normal working angle is
+   the car being turned in, or a driven wheel spinning, not a slide. Oversteer is reported from how often
+   the rear slides, not from an average, so a car that steps out and is caught shows up
+   even when most of the corner is tidy.
 
    Why the rear slides. Every sample where the rear lets go is filed by what the driver's
    feet were doing: on the throttle, on the brakes, or off both pedals. A rear that only
@@ -124,7 +128,7 @@
               if (e <= OS) { feetAdd(ph + '|' + c.band, pd); feetAdd(ph, pd); }
               if (haveSlip) slip.push({ ph, band: c.band, name: c.name, lap: g.lapIdx, pd,
                 th: (g.throttleRaw || g.throttle)[i], steerOn: steerPk > 0 ? Math.abs(g.steer[i]) / steerPk : 0,
-                spin: !!(w && pd < 2 && w[2][i] + w[3][i] > 1.04 * (w[0][i] + w[1][i])),
+                spin: !!(w && pd < 2 && w[2][i] + w[3][i] > 1.04 * (w[0][i] + w[1][i])), opp: g.steer[i] * sg < -0.03 * sRef,
                 rear: Math.atan2(REAR_ARM * g.yawRate[i] - g.velY[i], Math.max(1, g.velX[i])) * (180 / Math.PI) * sg,
                 gap: (g.steer[i] - K * g.yawRate[i] / v) * sg });
             }
@@ -156,8 +160,31 @@
         let slide = null;
         if (slip.length >= 200) {
           const ref = Math.max(1.5, U.median(slip.map((o) => o.rear)));
-          // The steering test only counts while the rear is actually loaded, so a light car on a fast, easy corner is not read as sliding.
-          const isSlide = (o) => (o.gap < -0.06 * sRef && o.rear >= 0.8 * ref) || o.rear > Math.max(1.8 * ref, ref + 2.5);
+          // Far beyond the angle the rear normally works at: sliding, whatever the driver's feet are doing.
+          const far = (o) => o.rear > Math.max(1.8 * ref, ref + 2.5);
+          /* The rear at a bigger slip angle than the front, while it is loaded (so a light car on a fast, easy corner is
+             not read as sliding). That alone is not a slide; it has to come with one of:
+               - the driver on opposite lock; or
+               - the rear clearly past the angle it normally works at: AHEAD_ON times with the throttle on, AHEAD_OFF
+                 times on the brakes or with both pedals released.
+             Counting it always (until 16 Dec 2026) read the owner's FF1600 as sliding on a fifth of every slow-corner
+             entry at Winton, over half of them at Okayama, and a third of every slow-corner exit there, while he
+             reported nothing but understeer and the steering showed 30 to 40% more lock than the car needs
+             mid-corner. What his 92 recordings show of those moments:
+               - On the brakes or off the pedals, with the rear under 1.5 times its normal angle, 13 to 23% of them
+                 (FF1600), 10 to 30% (Super Formula Lights) and 15 to 26% (the other cars) are followed within 0.6 s by
+                 opposite lock or a rear far past normal; from 1.5 times up it is 44%, 50% and 31%. Below 1.5 the rear
+                 at a bigger angle than the front is mostly the car being turned in: the weight is on the front, the
+                 rear is light, and trail braking is used to make exactly this happen.
+               - With the throttle on, the FF1600's moments have the rear at 0.95 to 1.18 times normal with the
+                 steering where the corner needs it and the rear wheels spinning: the inside wheel of an open
+                 differential, not a slide. On the cars with a locking differential (SF23, Valkyrie, GT3, GT4) they
+                 have the rear at 1.3 to 1.9 times normal, and are still counted.
+             An earlier version of this fix asked for the steering to be 10% under what the car needs as well; an
+             independent review showed that dropped real slides on the brakes in a GT3 (rear at 1.7 times normal). */
+          const AHEAD_ON = 1.3, AHEAD_OFF = 1.5;
+          const ahead = (o) => o.gap < -0.06 * sRef && o.rear >= 0.8 * ref && (o.opp || o.rear >= (o.pd <= 1 ? AHEAD_ON : AHEAD_OFF) * ref);
+          const isSlide = (o) => far(o) || ahead(o);
           const cellsS = {}, byCorner = {};
           for (const o of slip) {
             const hit = isSlide(o) ? 1 : 0;
@@ -188,7 +215,7 @@
             out.findings.push({
               id: 'os-' + ph + '-' + b, kind: 'oversteer', phase: ph, band: b, area: 'Balance', measured: true, cause: why.cause, causeText: why.text,
               title: PHASE_TEXT[ph] + ' oversteer in ' + BAND_TEXT[b],
-              detail: 'Rear slides: at a bigger slip angle than the front for ' + Math.round(share * 100) + '% of the time near the limit (rear up to ' + cellsS[ph + '|' + b].peak.toFixed(0) + '°, normally ' + ref.toFixed(0) + '°).',
+              detail: 'Rear lets go for ' + Math.round(share * 100) + '% of the time near the limit: far beyond its normal slip angle, or ahead of the front and well past it or on opposite lock (rear up to ' + cellsS[ph + '|' + b].peak.toFixed(0) + '°, normally ' + ref.toFixed(0) + '°).',
               evidence: (where.length ? 'Repeats in ' + where.join(', ') + '. ' : '') + lapWord + '.',
               severity: U.clamp(share / 0.25, 0.25, 1), confidence: where.length ? (laps.length >= 3 ? 'high' : 'medium') : baseConf, corners: where,
             });
@@ -257,22 +284,49 @@
         }
         /* Which end comes first when both misbehave.
            A rear that is loose on its own (on the brakes, off the pedals, at steady throttle) comes
-           before any understeer, and nothing offered for the front may loosen it further.
+           before a push in the same part of the corner when it is at least as severe, and whenever
+           it is there at all nothing offered for the front may loosen it further.
            A rear that only steps out on the throttle is the other way round: understeer earlier in
            the corner comes first, and is cured from the front axle alone. */
         const loose = out.findings.filter((f) => f.kind === 'oversteer');
-        const own = loose.filter((f) => f.cause !== 'power'), onPower = loose.filter((f) => f.cause === 'power');
         const pushes = out.findings.filter((f) => f.kind === 'understeer');
         for (const f of pushes) f.raw = f.severity;
+        const sameSpot = (x, f) => x.phase === f.phase && (x.band === f.band || !x.band || !f.band);
+        /* A rear that comes round with both pedals released, through the middle or on the way out of the very corners
+           where the front pushes more than the rear slides, is the driver lifting to make a pushing car turn. Like a
+           slide on the throttle it follows the push: cure the push and the lift is no longer needed. (On the way in,
+           a rear that lets go off the pedals is the car's own stability and stays a problem of its own; so does one
+           that is at least as severe as the push, which the rule below puts first.) */
+        const lifted = loose.filter((x) => x.cause === 'lift' && x.phase !== 'entry' && pushes.some((f) => sameSpot(x, f) && f.raw > x.severity));
+        for (const x of lifted) {
+          x.follows = pushes.filter((f) => sameSpot(x, f) && f.raw > x.severity).map((f) => f.id); x.raw = x.severity;
+          x.severity = +(x.severity * 0.6).toFixed(3);
+          x.causeText += ' The front also pushes in these corners: a driver waiting on a pushing front lifts to make the car turn, and the rear comes round. Cure the push first and this often goes with it.';
+          for (const f of pushes) if (sameSpot(x, f) && f.raw > x.raw && !f.first) { f.first = true; f.keepRear = true; f.evidence += ' The rear comes round here when you lift, so only front-axle changes are offered for this: they do not take grip from the rear.'; }
+        }
+        const own = loose.filter((f) => f.cause !== 'power' && lifted.indexOf(f) < 0), onPower = loose.filter((f) => f.cause === 'power');
         if (own.length) for (const f of pushes) {
-          f.rearFirst = true;
-          const same = own.some((x) => x.phase === f.phase);
-          // Always ranked below the sliding rear itself.
-          f.severity = +Math.min(f.severity * (same ? 0.4 : 0.7), 0.8 * Math.max.apply(null, own.map((x) => x.severity))).toFixed(3);
-          f.evidence += ' The rear also slides ' + (same ? 'in this part of the corner' : 'elsewhere in the corner') + ': settle the rear first. Only front-end changes are offered for this.';
+          /* The rear comes first only where it is the bigger problem: in the same part of the corner, in the same
+             corners, and at least as severe as the push. Until 16 Dec 2026 any loose-rear finding anywhere held every
+             push back (to 0.4 or 0.7 of its weight, below the slide, and last in the advice), so a car that needed 40%
+             more steering than it should through the middle of every slow corner, and let go at the rear on 7% of it,
+             was given rear-settling changes that add understeer. A push that is the bigger problem now keeps its
+             weight and comes first, cured from the front axle so the rear is not loosened. */
+          const there = own.filter((x) => x.phase === f.phase && (x.band === f.band || !x.band || !f.band));
+          const lead = there.length ? Math.max.apply(null, there.map((x) => x.severity)) : 0;
+          if (lead >= f.raw) {
+            f.rearFirst = true;
+            f.severity = +Math.min(f.severity * 0.4, 0.8 * lead).toFixed(3); // ranked below the sliding rear itself
+            f.evidence += ' The rear also slides in this part of the corner, and that is the bigger problem: settle the rear first. Only front-end changes are offered for this.';
+          } else if (!f.first) {
+            f.first = true; f.keepRear = true; // the rear lets go on its own somewhere: nothing for this push may take grip from it, a take-back included
+            f.evidence += (there.length ? ' The rear also lets go in this part of the corner, but less than the front pushes' : ' The rear also lets go elsewhere in the corner')
+              + ', so only front-axle changes are offered for this: they do not take grip from the rear.';
+          }
         } else if (onPower.length) {
           const early = pushes.filter((f) => f.phase !== 'exit');
           for (const f of pushes) {
+            if (f.first) continue; // already said, for a rear that comes round on a lift
             f.first = true;
             f.evidence += f.phase === 'exit' ? ' The rear also steps out on the throttle here, so only front-axle changes are offered for this.'
               : ' The rear only steps out on the throttle, so this comes first: a front that pushes leaves steering on when the power goes down. Only front-axle changes are offered for it.';
@@ -491,6 +545,37 @@
       const slides = out.findings.filter((f) => f.kind === 'oversteer' && f.cause === 'power' && f.phase !== 'entry');
       const drive = out.findings.filter((f) => (f.kind === 'wheelspin' && f.axle === 'rear') || f.kind === 'traction');
       if (slides.length + drive.length >= 2) for (const f of slides.concat(drive)) f.group = 'power';
+      /* The same order as for a slide on the throttle (see "Which end comes first" above): a front that pushes on the
+         way in or through the middle leaves steering on when the power goes down, the inside rear is still unloaded,
+         and it spins. So rear wheelspin, and lifts on exit, follow a push at 0.6 of their weight, but only when they
+         happen in the corners that push: at least half of the spinning (or of the corners lifted out of) in a speed
+         band that has a push on the way in or through the middle. Without this a spinning inside wheel was the top
+         finding on every FF1600 run, and its cures (softer rear bar, springs and dampers) all add understeer. */
+      const early = out.findings.filter((f) => f.kind === 'understeer' && f.phase !== 'exit' && !f.rearFirst);
+      if (early.length && drive.length) {
+        const pushBand = {}; for (const f of early) pushBand[f.band] = f;
+        const spinBy = { low: 0, medium: 0, high: 0 }; let spinAll = 0;
+        if (grids[0].wheelSpeed) for (const g of grids) {
+          const w = g.wheelSpeed;
+          corners.forEach((c, ci) => {
+            const end = ci < corners.length - 1 ? corners[ci + 1].a - 1 : g.n - 1;
+            for (let i = c.a; i <= end; i++) {
+              if (!(g.speed[i] > 12) || g.speed[i] >= 55 || g.brake[i] > 0.3 || !(g.throttle[i] > 0.5)) continue;
+              if (w[2][i] + w[3][i] > 1.06 * (w[0][i] + w[1][i])) { spinBy[c.band]++; spinAll++; }
+            }
+          });
+        }
+        for (const f of drive) {
+          if (f.follows) continue;
+          let share = 0, lead = null;
+          if (f.kind === 'wheelspin') { for (const b of BANDS) if (pushBand[b] && spinAll) { share += spinBy[b] / spinAll; lead = lead || pushBand[b]; } }
+          else { const names = f.corners || []; const hit = names.filter((n) => { const c = corners.find((x) => x.name === n); return c && pushBand[c.band]; }); share = names.length ? hit.length / names.length : 0; if (hit.length) lead = pushBand[corners.find((x) => x.name === hit[0]).band]; }
+          if (!(share >= 0.5) || !lead) continue;
+          f.follows = early.filter((x) => pushBand[x.band] === x).map((x) => x.id); f.raw = f.severity;
+          f.severity = +(f.severity * 0.6).toFixed(3);
+          f.evidence += ' The front also pushes earlier in these corners (' + lead.title.replace(/^./, (c) => c.toLowerCase()) + '): cure that first and this often goes with it.';
+        }
+      }
       // Wheelspin with the rear stepping out is both tyres let go, not one spinning up: more lock would not help.
       if (slides.length) for (const f of drive) f.withSlide = true;
     }

@@ -127,6 +127,12 @@ test('a change that made another part of the corner worse is offered back before
   const cold = AD.advise(an, c, {});
   assert.strictEqual(cold.suggestions[0].blockKey, 'arb|front|-');
   assert.ok(!cold.suggestions.some((x) => x.role === 'arb' && x.axle === 'rear'));
+  // when the rear also lets go on its own (keepRear), the rear bar is not stiffened again, take-back or not:
+  // the finding promises front-axle changes only
+  const kept = { findings: [usMid({ first: true, keepRear: true }), osExit({ severity: 0.24, raw: 0.4 })], balance: { matrix: matrix(0.2, 0.41, 0) } };
+  const advKept = AD.advise(kept, c, { trail: STA.learning.trail([r1, r2, r3], [a, b, c], sess(r3, c)) });
+  assert.ok(!advKept.suggestions.some((x) => x.role === 'arb' && x.axle === 'rear'), advKept.suggestions.map((x) => x.blockKey).join(', '));
+  assert.strictEqual(advKept.suggestions[0].blockKey, 'arb|front|-');
   // understeer that was already there before the bar moved is not blamed on it
   const r1b = rec(1, a, bal(0.2, 0.40, 0), [osExit(), usMid()]);
   const same = AD.advise(an, c, { trail: STA.learning.trail([r1b, r2, r3], [a, b, c], sess(r3, c)) });

@@ -393,11 +393,26 @@ setup that was on the car.
 - **Oversteer is measured, not averaged (iRacing).** iRacing logs the car's forward and
   sideways velocity and its yaw rate. From those the app works out the slip angle of the
   rear axle, and from the steering the slip angle of the front. A moment counts as the
-  rear sliding when the rear is at a bigger slip angle than the front, or far beyond the
-  angle it normally works at. Oversteer is reported from how often that happens near the
-  limit in each part of the corner ("rear slides for 16% of the time near the limit,
-  repeats in C5, C12"), so a car that steps out and is caught shows up even when most
-  of the corner is tidy.
+  rear letting go when the rear is far beyond the angle it normally works at (1.8 times,
+  or 2.5° more), or when it is at a bigger slip angle than the front **and** either the
+  driver is on opposite lock or the rear is clearly past its normal angle: 1.3 times with
+  the throttle on, 1.5 times on the brakes or with both pedals released. Oversteer is
+  reported from how often that happens near the limit in each part of the corner ("rear
+  lets go for 16% of the time near the limit, repeats in C5, C12"), so a car that steps
+  out and is caught shows up even when most of the corner is tidy.
+- **Turning the car in is not a slide, and neither is a spinning inside wheel.** Until
+  16 December 2026 the rear at a bigger slip angle than the front counted by itself. On
+  the owner's FF1600 that read a fifth of every slow-corner entry at Winton, more than
+  half at Okayama, and a third of every slow-corner exit there as the rear sliding, with
+  the rear at its normal 5 to 6° and no opposite lock, while he reported nothing but
+  understeer and the steering showed 30 to 40% more lock than the car needs mid-corner.
+  Where the two numbers come from, on his 92 recordings: on the brakes or off the pedals,
+  a moment with the rear under 1.5 times its normal angle is followed by opposite lock or
+  a rear far past normal within 0.6 s in 13 to 23% of cases on the FF1600 and 10 to 30%
+  on the other cars; from 1.5 times up it is 31 to 50%. With the throttle on, the FF1600's
+  moments have the rear at 0.95 to 1.18 times normal and the rear wheels spinning (the
+  inside wheel of an open differential); on the cars with a locking differential they
+  have it at 1.3 to 1.9 times, and those are still counted.
 - **Why this was changed.** The earlier reading compared the driver's steering with what
   a gentle corner needs and took the middle value. A slide that is caught lasts a
   fraction of a second, so the middle value never saw it, while holding the car at the
@@ -407,11 +422,26 @@ setup that was on the car.
   reading led with "soften the front bar, move brake bias rearward, take off rear wing,
   stiffen the rear bar"; the current one leads with traction control and rear toe-in
   (see the next section for why not the rear bar).
-- **A rear that is loose on its own comes first.** When the rear slides on the brakes,
-  off the pedals or at steady throttle, understeer found alongside it is ranked below it
-  and marked "after the rear is settled". For that understeer only front-end changes that
-  do not take load or stability from the rear are offered (front camber, toe, pressures,
-  dampers, front wing): no bars, springs, rear wing, differential or brake bias.
+- **The bigger problem in a part of the corner comes first.** When the rear lets go on
+  the brakes, off the pedals or at steady throttle **in the same part of the corner and
+  the same corners as a push, and at least as severely**, the push is ranked below it and
+  marked "after the rear is settled", and only front-end changes that do not take load or
+  stability from the rear are offered for it (front camber, toe, pressures, dampers, front
+  wing). Otherwise the push keeps its weight and is cured from the front axle (bar and
+  springs included), and nothing offered for it, a take-back included, may take grip from
+  the rear. Until 16 December 2026 any loose-rear finding anywhere in the corner pushed
+  every understeer finding down and last in the advice.
+- **A rear that comes round when you lift follows the push.** Through the middle or on
+  the way out of corners where the front pushes more than the rear slides, a slide with
+  both pedals released is the driver lifting to make a pushing car turn: cure the push
+  first. On the way in it stays a problem of its own.
+- **Wheelspin follows a push in the same corners.** When at least half of the rear
+  wheelspin (or of the corners you lift out of) is in corners that push on the way in or
+  through the middle, it counts at 0.6 of its weight and says so: a front that pushes
+  leaves steering on when the power goes down.
+- **Changes your own laps argue against go last.** A change tagged "against your lap
+  record" (you moved it the other way and the laps did not get slower) is listed with the
+  changes that have not worked on this car, not among the first choices.
 - **A rear that only steps out on the throttle does not.** See the next section.
 - **Le Mans Ultimate, and files without those channels.** The older steering-only reading
   is still used there, so treat an "understeer" finding on a car that feels loose with
@@ -997,6 +1027,25 @@ you make is learned from like any other when its direction can be read: a word (
 guessed at.
 
 ## Known limits
+
+- **The balance reading still leans toward settling the rear on the owner's FF1600.** After
+  the changes of 16 December 2026, in the 30 FF1600 runs where the car needs 25% or more
+  extra steering mid-corner, 67 of the 88 top-three changes still add understeer (75 of
+  90 before; at Winton 13 of 18, from 18 of 18). What is left is real in the recordings: the
+  rear does let go on slow-corner entry about a tenth of the time near the limit, and
+  front-end changes the driver has tried without a measurable effect are listed last.
+  When the car feels different from what the app says, enter it under "What you felt":
+  a part of the corner you mark as understeer or balanced sets the telemetry reading
+  aside there, and on the last Winton run that puts mid-corner understeer first.
+- **The two thresholds for "the rear clearly past its normal angle" (1.3 and 1.5 times)
+  come from one driver's recordings**, five cars. The nominal distance from the centre of
+  gravity to the rear axle (1.35 m) overstates the rear slip angle by up to about 1° in a
+  hairpin on a short car.
+- **A rear that lets go on under 8% of a part of the corner raises no finding**, so a
+  change that loosens it there is not held back.
+- **Records made before 16 December 2026 are not compared finding for finding** with new
+  ones (the definitions changed). Load the earlier runs again for the app to learn from
+  them; lap times are still compared.
 
 - **The line reference only uses the runs loaded now.** Raw telemetry is not stored, so
   passes from earlier visits are not kept; load the runs of a car at a track together to

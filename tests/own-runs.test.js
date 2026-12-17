@@ -84,6 +84,8 @@ test('trail against a finding measured to cost time: offered with lapAgainst', (
   const s = advise({ trail: trailOf(opposite, true) }, costs).suggestions.find((x) => x.blockKey === first.blockKey);
   assert.ok(s, 'not held');
   assert.match(s.lapAgainst, /you moved this the other way/);
+  assert.strictEqual(s.primary, false, 'a change the lap record leans against is not a first choice');
+  assert.strictEqual(s.lapLast, true, 'and is listed with the changes that have not worked on this car');
 });
 test('trail in the same direction as the suggestion: offered, no lapAgainst', () => {
   const s = advise({ trail: trailOf(first.dir, true) }).suggestions.find((x) => x.blockKey === first.blockKey);
