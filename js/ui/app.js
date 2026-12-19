@@ -146,6 +146,13 @@
     return { an, merged, notes, outcomes, know, pace, adv: STA.advisor.advise(merged, session.setup, { ideas: notes.ideas, pace, learned: know.links, lapEvidence: know.lapEvidence, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes }) };
   }
 
+  /* The three-run plan (plan.js): where this run stands, and the package carried over from this car's other tracks.
+     Worked out from the library records and setups only, so it is cheap and not cached. */
+  function planFor(session) {
+    if (!STA.plan || !session) return null;
+    return { state: STA.plan.state(state.summaries, state.setups, session), settled: STA.plan.settled(state.summaries, state.setups, session) };
+  }
+
   /* Driving-technique analysis, cached per session. */
   function techFor(session) {
     if (!state.tech.has(session.id)) state.tech.set(session.id, STA.technique.analyse(session, analysisFor(session).an));
@@ -705,5 +712,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);

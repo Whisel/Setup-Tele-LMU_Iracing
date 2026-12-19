@@ -837,6 +837,74 @@ Each finding carries a confidence level:
 Treat every suggestion as something to test: change one or two things, drive three to
 five clean laps, load the new file and compare.
 
+## The three-run plan
+
+The owner's requirement is that the setup changes reach their end within three runs at a
+track, with the stopwatch deciding, and a goal of 3.0 s off the lap by run 3. The owner's own
+recordings support one part of that, and this section says which.
+
+A **visit** is the runs with one car at one track with no gap over three hours; runs in other
+weather are not counted. The strip at the top of Setup advice says where you are:
+`Three-run plan: run 2 of 3 this visit · 0.49 s of the 3.0 s goal`. The gain is run 1's
+typical lap minus the typical lap of the quickest run of the visit so far.
+
+One block above **Do next** carries the rest, and is left out when it has nothing to say:
+
+- **Set before the next run**: settings this car ended up moving the same way on every one of
+  three or more earlier visits, each set to the middle of the values it had on the quickest run
+  of those visits (`Front ride height: 56.0 mm → 52.3 mm`), with the tracks and values
+  underneath. It comes from your own quickest runs, not from this run's telemetry. Brakes,
+  wings, gearing, tyre pressures and driver aids are set for the track and are never carried.
+  A change in the list below on a setting the package sets moves to "Not offered, and why".
+- **A setting you have moved on this visit is yours.** Once a setting has differed from run 1
+  in any run of the visit, the package stops offering it, whichever way you moved it and even
+  if you put it back.
+- **From run 2: the quickest run so far** (the lowest typical lap of the visit, marked when it
+  came from fewer than three laps near its best), and how far this run is from it with the
+  fuel allowed for, against the scatter between two runs. It is a fact to weigh, not an
+  instruction.
+
+What it was checked on (the owner's 137 recordings: 109 runs with a timed lap, 16 visits,
+18 December 2026):
+
+- **The package.** For each Formula Ford visit with three or more earlier ones, the package was
+  built from the earlier visits only and compared with where that visit ended. Two visits
+  produced a package, of the same four settings (front and rear ride height, front toe, rear
+  anti-roll bar): 8 items, all 8 the way the driver ended up moving them, 7 closer to the end
+  value (a rear bar went past it). Over every run of those visits: 26 right, none wrong. That
+  was 8 of the 26 settings the driver ended up moving.
+- **Three rules that came from that check.** With two earlier visits one item was wrong, so
+  three is the minimum. Without "a setting you have moved is yours" the package pulled 9
+  settings the wrong way on later runs. Brake bias agreed on three visits and was wrong on the
+  fourth, which is why brakes are not carried.
+- **Why nothing is sized from the balance reading.** Between two runs with a setup change, the
+  rule table's prediction of which way the steering index would move was right about half the
+  time (97 of 187 readings where it predicted a clear move; correlation -0.04 over 264). So a
+  change is not sized or corrected from that reading.
+- **Why there is no list of settings to put back.** One was built (after run 2 if it was
+  slower, and from run 3 back to the quickest run's setup) and taken out after an independent
+  review on the same recordings. Of 160 such items, 92 pointed toward where the visit ended and
+  68 away; 10 of 22 lists left out a changed setting the app cannot read; 39 ordinary
+  suggestions shown under them said the opposite; and no second run was slower than the first
+  by more than the scatter in 15 visits.
+- **The 3.0 s goal.** 2 of 11 visits with three or more runs dropped 3.0 s by run 3, both after
+  a one-lap first run. The median drop by run 3 was 0.66 s, about half of what the visit gained
+  in the end.
+
+Limits:
+
+- **The plan does not reach a final setup in three runs.** It makes the opening move larger
+  where the car's record supports it. Springs, dampers and cambers ended in different places at
+  different tracks, and nothing the app measures sizes them.
+- **The package can be wrong.** Leaving one earlier visit out, the Winton package was 17 right
+  and 1 wrong (front springs 31 → 39 N/mm, where the driver ended at 26). Only the two ride
+  heights, front toe and the rear bar held under every variation tried.
+- **One car, one driver.** Only the Formula Ford has enough visits (six). "The setup you were
+  quickest on" is usually the last of a visit, when the driver also knew the track best.
+- **One run against another is weak evidence.** Only 4 of 93 consecutive runs had an untouched
+  setup; their typical laps moved 0.01 to 0.42 s, and three of the four include a one-lap run.
+- Not tried on Le Mans Ultimate setups, which store most settings as a step number.
+
 ## How the baseline works
 
 For the chosen sim, car and track, the app looks through its library in this order:
@@ -1341,7 +1409,7 @@ tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
     js/analysis/          handling analysis, advice rules, driving technique, what the
                           driver felt (feel.js), tyre temperatures (tyres.js), fuel and
                           tyre wear over a run (stint.js), learning from earlier
-                          sessions, baseline
+                          sessions, the three-run plan (plan.js), baseline
     js/io/recorder.js     talks to the iRacing recorder on this PC
     recorder/             the iRacing recorder (PowerShell, Windows), with a built-in self-test
     js/store/folders.js   watched folders, the file index, where you left off

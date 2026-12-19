@@ -363,6 +363,11 @@ ol.steps li { margin: 0 0 8px; max-width: 75ch; line-height: 1.5; }
 .last-change .result { border-left: 3px solid var(--muted); padding-left: 8px; color: var(--ink); font-weight: 600; }
 .last-change .result.win { border-left-color: var(--good); }
 .last-change .result.loss { border-left-color: var(--crit); }
+.panel.plan { gap: 6px; }
+.plan .result { border-left: 3px solid var(--muted); padding-left: 8px; color: var(--ink); font-weight: 600; }
+.plan .result.win { border-left-color: var(--good); }
+.plan .result.loss { border-left-color: var(--crit); }
+.plan li .hint { font-weight: 400; margin: 2px 0 0; }
 .last-change .changed { padding-left: 11px; font-size: 13px; color: var(--ink-2); }
 .suggestion h3 .from { font-weight: 400; color: var(--ink-2); }
 .finding-head .rank { font-size: 18px; line-height: 1; }

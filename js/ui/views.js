@@ -607,12 +607,59 @@
     return h('span', { class: 'where-weather', title: w.source || null, text: ' · ' + w.label.toLowerCase() + temp });
   }
 
+  /* The three-run plan in the state strip: " · Three-run plan: run 2 of 3 this visit · 0.49 s of the 3.0 s goal". */
+  function planStrip(p) {
+    if (!p) return null;
+    const goal = p.goal.toFixed(1) + ' s', got = p.gained == null ? '' : p.gained.toFixed(2) + ' s of the ' + goal + ' goal';
+    const text = p.n === 1 ? 'Three-run plan: run 1 of ' + p.of + ' this visit · goal ' + goal
+      : p.n <= p.of ? 'Three-run plan: run ' + p.n + ' of ' + p.of + ' this visit · ' + got
+      : 'After the three-run plan (run ' + p.n + ' of this visit) · ' + got;
+    return h('span', { class: 'where-plan', text: ' · ' + text + (p.thin ? ' (run 1 had fewer than three laps near its best)' : '') });
+  }
+  /* A setup change as "Front ride height: 56.0 mm → 52.3 mm". */
+  const changeLine = (c) => (STA.advisor.ROLE[c.role] ? STA.advisor.labelFor(c.role, c.axle) : c.title) + ': ' + c.from + ' → ' + c.to;
+  /* The plan block above "Do next": the carried-over package, then the quickest run of the visit so far and this run
+     against it. Facts for the driver to weigh: no list of settings to put back is given (plan.js says why). Nothing
+     when it has nothing to say. */
+  function planBlock(plan, p, pkg) {
+    const parts = [];
+    if (pkg) {
+      const v = pkg.items[0].tracks.length;
+      parts.push(h('h2', { text: 'Set before the next run: where this car was quickest on ' + v + ' earlier visits' }));
+      parts.push(h('ul', { class: 'plain' }, pkg.items.map((it) => h('li', {}, [h('b', { text: changeLine(it) }),
+        h('p', { class: 'hint', text: it.tracks.map((t) => t.track + ': ' + t.to).join('; ') })]))));
+      parts.push(h('p', { class: 'hint', text: 'From your own quickest run on each of those visits, not from this run\'s telemetry. Brakes, wings, gearing and tyre pressures are left to this track.' }));
+    } else if (p && p.n === 1 && plan.settled && plan.settled.tracks < plan.settled.need) {
+      const t = plan.settled.tracks;
+      parts.push(h('p', { class: 'hint', text: 'No carried-over package yet: this car has ' + t + (t === 1 ? ' earlier visit' : ' earlier visits') + ' of three or more runs in this weather, and it takes ' + plan.settled.need + '.' }));
+    }
+    if (p && p.quick) {
+      const q = p.quick, me = p.runs[p.runs.length - 1], few = q.record.lapSpread == null ? ' (from fewer than three laps near its best)' : '';
+      const head = 'Quickest so far this visit: run ' + q.run + ', ' + U.fmtLap(q.record.medianLap) + ' typical' + few + '. ';
+      if (q.isThis) parts.push(h('p', { class: 'result win', text: 'Quickest so far this visit: this run, ' + U.fmtLap(q.record.medianLap) + ' typical' + few + '.' }));
+      else if (q.lap && q.lap.fair != null) {
+        // The gap with the fuel taken out, against the floor the verdict itself uses, so the words and the figures agree.
+        const d = q.lap.fair * q.lap.before, fl = (q.lap.noise * q.lap.before).toFixed(2) + ' s', fuel = Math.abs(q.lap.fuelShift * q.lap.before) >= 0.01 ? ' once the fuel is allowed for' : '';
+        const tail = d <= 0 ? 'level with it or quicker once the fuel is allowed for.'
+          : d.toFixed(2) + ' s off' + fuel + (q.lap.word === 'slower' ? ', more than the ' + fl + ' scatter between two runs.' : ', inside the ' + fl + ' scatter between two runs: the stopwatch does not separate them.');
+        parts.push(h('p', { class: 'result ' + (q.lap.word === 'slower' ? 'loss' : 'same'), text: head + 'This run: ' + U.fmtLap(me.medianLap) + ', ' + tail }));
+      }
+    }
+    return parts.length ? h('section', { class: 'panel plan' }, parts) : null;
+  }
+
   function renderAdvice() {
     const s = A().active();
     if (!s) return view().appendChild(empty('Setup advice', 'Load a telemetry file to get setup changes for the setup that was on the car.'));
     // A lap through the pits or one the sim did not time is enough to draw the track, not to judge the car.
     if (!s.refLap || !s.bestLap) return view().appendChild(empty('No timed lap', 'No timed lap in this file. Drive one complete lap that does not pass through the pits, then load it.'));
-    const { an: measured, merged: an, notes, adv } = A().analysisFor(s), sim = s.meta.sim, car = s.meta.car;
+    const { an: measured, merged: an, notes, adv: advAll } = A().analysisFor(s), sim = s.meta.sim, car = s.meta.car;
+    // The three-run plan (plan.js). A change the carried-over package already sets is not offered again: it moves to
+    // "Not offered, and why", and the rest keep their order, numbered from 1.
+    const plan = A().planFor(s) || {}, pst = plan.state, pkg = plan.settled && plan.settled.items.length ? plan.settled : null;
+    const pkgKeys = new Set(pkg ? pkg.items.map((it) => it.role + '|' + (it.axle || '')) : []);
+    const byPkg = advAll.suggestions.filter((x) => x.role && pkgKeys.has(x.role + '|' + (x.axle || '')));
+    const adv = byPkg.length ? Object.assign({}, advAll, { suggestions: advAll.suggestions.filter((x) => byPkg.indexOf(x) < 0).map((x, i) => Object.assign({}, x, { rank: i + 1 })) }) : advAll;
     // Ticked to start with: the app's first two that come without a known side effect, and every idea of yours that it agrees with.
     const byDefault = new Set(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict && !x.lapAgainst).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => x.key));
     const checked = ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(Array.from(byDefault, (k) => [k, true])));
@@ -632,7 +679,7 @@
       // The typical lap leaves out laps in a tow or following another car when the run has three others (traffic.js).
       run.typical && run.me.lapBasis === 'clear' && run.me.lapsLeft > 0 ? h('span', { title: 'Laps driven in a tow or following another car are left out of the typical lap, so it shows the car and not the traffic.', text: ' without ' + run.me.lapsLeft + (run.me.lapsLeft === 1 ? ' lap' : ' laps') + ' in traffic' }) : null,
       ' · from ' + lapsFrom(s, an),
-      weatherStrip(s)]);
+      weatherStrip(s), planStrip(pst)]);
     let lastChange = null;
     const wxNow = s.meta && s.meta.weather, wxBefore = rv && !rv.first && rv.before ? rv.before.weather : null;
     if (rv && !rv.first && rv.before && !A().weatherComparable(wxBefore, wxNow)) {
@@ -652,6 +699,8 @@
       ]);
     }
     view().appendChild(h('section', { class: 'panel state' }, [goalBar, where, lastChange]));
+    const planEl = planBlock(plan, pst, pkg);
+    if (planEl) view().appendChild(planEl);
 
     /* --- 2. the changes, three first --- */
     const newValue = (x) => {
@@ -796,7 +845,7 @@
     const heldBy = new Map();
     for (const k of adv.held || []) for (const i of k.items) { const e = heldBy.get(i.why) || heldBy.set(i.why, { titles: new Set(), findings: new Set() }).get(i.why); e.titles.add(i.title); e.findings.add(lower(k.finding)); }
     const nHeld = Array.from(heldBy.values()).reduce((n, e) => n + e.titles.size, 0), nOut = adv.skipped.reduce((n, k) => n + k.items.length, 0);
-    const nAll = nHeld + (adv.exhausted || []).length + nOut + STA.library.contested.list(sim, car).length + blockedList.length;
+    const nAll = nHeld + (adv.exhausted || []).length + nOut + STA.library.contested.list(sim, car).length + blockedList.length + byPkg.length;
     const driveHint = adv.driving && adv.driving.length ? h('p', { class: 'hint', text: 'The changes for ' + adv.driving.map((d) => lower(d.finding)).join(' and ') + ' act only in that part of the corner. Nothing is offered that would trade them for understeer elsewhere.' }) : null;
     if (nAll || driveHint) rest.push(more('adv-out', 'Not offered, and why (' + nAll + ')', [
       driveHint,
@@ -808,6 +857,8 @@
           : e.held ? 'every change for this is left out above, for the reasons given there.' : 'allow one of the contested changes again.')]))),
         h('button', { class: 'link', type: 'button', text: 'Open driving technique', onclick: () => { A().state.tab = 'technique'; A().renderAll(); } })]) : null,
       nOut ? h('div', { class: 'skipped' }, [h('h3', { text: 'Not offered' }), h('ul', { class: 'plain' }, adv.skipped.map((k) => h('li', {}, [h('b', { text: k.finding + ': ' }), k.items.join('; ') + '.'])))]) : null,
+      byPkg.length ? h('div', { class: 'skipped' }, [h('h3', { text: 'Set by the carried-over package' }),
+        h('ul', { class: 'plain' }, byPkg.map((x) => h('li', {}, [h('b', { text: x.title + ': ' }), 'the carried-over package sets this setting from your quickest runs.'])))]) : null,
       contested,
       blockedList.length ? h('div', { class: 'skipped' }, [h('h3', { text: 'Marked not possible' }),
         h('ul', { class: 'plain' }, blockedList.map((key) => { const [role, axle, dir] = key.split('|'); return h('li', {}, [STA.advisor.titleFor(role, dir, axle || null) + ' ',
