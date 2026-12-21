@@ -47,6 +47,8 @@
 
   const o = (role, axle, dir, effect, cost) => ({ role, axle, dir, effect, cost });
 
+  const FRONT_WING_COST = 'More drag, and the front runs lower under the load: if it touches down or the wing stalls, the car pushes more. Little changes in slow corners.';
+
   const RULES = {
     'understeer|entry|slow': [
       o('brakeBias', null, '-', 'Shifts braking effort rearward so the front tyres keep more grip for turning in.', 'Too far and the rear becomes nervous under braking.'),
@@ -56,7 +58,7 @@
       o('toe', 'front', '-', 'Sharper initial turn-in.', 'More tyre drag and wear on the straights.'),
     ],
     'understeer|entry|fast': [
-      o('frontAero', 'front', '+', 'More front downforce for high-speed turn-in.', 'Slightly more drag.'),
+      o('frontAero', 'front', '+', 'More front downforce moves the aero balance forward for fast turn-in.', FRONT_WING_COST),
       o('rearWing', 'rear', '-', 'Moves aero balance forward and cuts drag.', 'Less rear stability in fast corners and under braking.'),
       o('rideHeight', 'front', '-', 'More rake moves aero balance forward.', 'Front may touch the ground under braking.'),
       o('arb', 'front', '-', 'More front grip in roll.', 'Slower response.'),
@@ -70,7 +72,7 @@
       o('rideHeight', 'rear', '+', 'A little more rake shifts grip to the front.', 'Less rear stability.'),
     ],
     'understeer|mid|fast': [
-      o('frontAero', 'front', '+', 'More front downforce.', 'Slightly more drag.'),
+      o('frontAero', 'front', '+', 'More front downforce moves the aero balance forward at speed.', FRONT_WING_COST),
       o('rearWing', 'rear', '-', 'Moves aero balance forward and cuts drag.', 'Less rear grip in every fast corner.'),
       o('rideHeight', 'rear', '+', 'More rake moves aero balance forward.', 'Less rear stability.'),
       o('arb', 'front', '-', 'More front grip in roll.', 'Slower response.'),
@@ -83,7 +85,7 @@
     ],
     'understeer|exit|fast': [
       o('rearWing', 'rear', '-', 'Moves aero balance forward.', 'Less rear stability.'),
-      o('frontAero', 'front', '+', 'More front downforce.', 'Slightly more drag.'),
+      o('frontAero', 'front', '+', 'More front downforce moves the aero balance forward at speed.', FRONT_WING_COST),
       o('arb', 'rear', '+', 'Moves roll stiffness rearward.', 'Less traction.'),
     ],
     'oversteer|entry|slow': [
@@ -257,6 +259,30 @@
     return worst;
   }
 
+  const SLOW_SHARE = 0.67, GROUND_FULL = 0.8;
+  function aeroHold(role, axle, dir, f, analysis) {
+    const all = (analysis && analysis.findings) || [], ride = (analysis && analysis.ride) || null;
+    const lowered = role === 'frontAero' && dir === '+' ? 'front' : role === 'rearWing' && dir === '+' ? 'rear' : role === 'rideHeight' && dir === '-' ? axle : null;
+    const touch = lowered ? all.find((x) => x.kind === 'bottoming' && x.axle === lowered) : null;
+    if (touch && (role === 'rideHeight' || touch.felt || touch.agreed || sevOf(touch) >= GROUND_FULL)) {
+      const share = ride ? ride[lowered + 'LowShare'] : null, seen = share != null ? ' (under 4 mm for ' + (share * 100).toFixed(1) + '% of the lap)' : '';
+      const here = 'the ' + lowered + ' is already close to the ground' + seen;
+      return role === 'frontAero' ? here + '. More front downforce pushes it lower, where the wing or the floor can stall and the car pushes more. Hold the front up first'
+        : role === 'rearWing' ? here + ', and more rear downforce pushes it lower. Hold the rear up first'
+          : here + ', and this lowers it further. Hold it up first';
+    }
+    const wing = (role === 'frontAero' && dir === '+') || (role === 'rearWing' && dir === '-');
+    const rake = role === 'rideHeight' && f && f.band === 'high' && ((axle === 'front' && dir === '-') || (axle === 'rear' && dir === '+'));
+    if ((wing || rake) && f && f.kind === 'understeer') {
+      const slowBand = (x) => x.band === 'low' || x.band === 'all';
+      const measured = all.some((x) => x !== f && x.id !== 'exit-lift' && x.kind === 'understeer' && x.phase === f.phase && slowBand(x) && sevOf(x) >= SLOW_SHARE * sevOf(f));
+      const said = ((analysis && analysis.felt) || []).some((x) => x.kind === 'understeer' && x.phase === f.phase && slowBand(x));
+      if (f.band === 'all' || measured || said) return (said && !measured && f.band !== 'all' ? 'you felt the car push in slow corners too' : 'the car pushes about as much in slow corners')
+        + ', where downforce does little, so the cause is mechanical. An aero change is for when the faster corners push more than the slow ones';
+    }
+    return null;
+  }
+
   function buildChange(role, dir, params, mult) {
     const R = ROLE[role], sign = dir === '+' ? 1 : -1, m = mult || 1;
     const p = params[0], unit = String(p.unit || '').toLowerCase();
@@ -296,7 +322,7 @@
       o('arb', axle, dir, 'Changes roll stiffness at this end without altering ride height.', softer ? 'Slower change of direction.' : 'Less grip at this end in roll.'),
       o('spring', other, flip, 'Shifts the stiffness balance between the axles the same way.', 'Changes ride height and pitch at the other end.'),
     ];
-    if (role === 'rearWing') return [o('frontAero', 'front', flip, 'Moves the aero balance the same way from the front of the car.', dir === '+' ? 'Less total downforce.' : 'More drag.')];
+    if (role === 'rearWing') return [o('frontAero', 'front', flip, 'Moves the aero balance the same way from the front of the car.', dir === '+' ? 'Less total downforce.' : FRONT_WING_COST)];
     if (role === 'frontAero') return [o('rearWing', 'rear', flip, 'Moves the aero balance the same way from the rear of the car.', dir === '+' ? 'Less total downforce and less rear stability.' : 'More drag.')];
     if (role === 'rideHeight' && other) return [o('rideHeight', other, flip, 'Changes the rake of the car the same way from the other axle.', 'Moves the whole car ' + (flip === '+' ? 'up, costing some downforce.' : 'down, closer to bottoming.'))];
     return [];
@@ -516,7 +542,7 @@
   };
 
   function advise(analysis, setup, opts) {
-    const suggestions = [], skipped = [], exhausted = [], held = [], byKey = new Map();
+    const suggestions = [], skipped = [], exhausted = [], held = [], byKey = new Map(), aeroKept = new Map();
     const driving = [];
     for (const f of analysis.findings || []) {
       if (f.kind !== 'oversteer' || !DRIVE[f.cause] || driving.some((d) => d.cause === f.cause)) continue;
@@ -554,7 +580,7 @@
       for (const first of list) {
         if (taken >= 2) break;
         const axle0 = first.axle === '@' ? f.axle : first.axle;
-        const tries = [Object.assign({}, first, { axle: axle0 })].concat(first.lone ? [] : equivalents(first.role, axle0, first.dir).filter((x) => !f.first || frontAxle(x)));
+        const tries = [Object.assign({}, first, { axle: axle0 })].concat(first.lone || f.kind === 'bottoming' ? [] : equivalents(first.role, axle0, first.dir).filter((x) => !f.first || frontAxle(x)));
         let failedWhy = null;
         for (const opt of tries) {
           const axle = opt.axle || null;
@@ -574,6 +600,16 @@
             const title = titleFor(opt.role, opt.dir, axle);
             if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: says.text, lap: true });
             if (!failedWhy) failedWhy = title + ' (' + says.text + ')';
+            continue;
+          }
+          const kept = aeroKept.get(key);
+          const aeroWhy = kept && kept.dir !== opt.dir && kept.id !== f.id && opt.role !== 'rideHeight' ? 'this is the opposite of the usual answer to ' + lowerFirst(kept.finding) + ', which is only held back for now'
+            : f.option ? null : aeroHold(opt.role, axle, opt.dir, opt.undo ? null : f, analysis);
+          if (aeroWhy) {
+            const title = titleFor(opt.role, opt.dir, axle);
+            if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: aeroWhy, aero: true });
+            if (!failedWhy) failedWhy = title + ' (' + aeroWhy + ')';
+            if (!kept) aeroKept.set(key, { dir: opt.dir, finding: f.title, id: f.id });
             continue;
           }
           const hm = opt.undo || f.option ? null : harmOf(opt.role, axle, opt.dir, tradable ? f : null, st);
@@ -626,7 +662,7 @@
       }
       if (unavailable.length) skipped.push({ finding: f.title, items: Array.from(new Set(unavailable)) });
       if (heldHere.length) held.push({ finding: f.title, items: heldHere });
-      if (!taken && (contestedHere.length || heldHere.length)) exhausted.push({ finding: f.title, contested: Array.from(new Set(contestedHere)), held: heldHere.length > 0,
+      if (!taken && (contestedHere.length || heldHere.length) && !heldHere.some((h) => h.aero)) exhausted.push({ finding: f.title, contested: Array.from(new Set(contestedHere)), held: heldHere.length > 0,
         tips: (DRIVE[f.cause] && f.kind === 'oversteer' ? DRIVE[f.cause] : []).concat(STA.technique ? STA.technique.forFinding(f) : []).slice(0, 3) });
     }
     const wanted = new Set();
@@ -637,7 +673,7 @@
       if (!e || !says.strong) continue;
       const key = e.role + '|' + (e.axle || ''), tr = trail && trail.get(key);
       if (byKey.has(key) || (tr && tr.dir === e.dir && tr.n >= 3) || (againstStreak(trail, key, e.dir) || {}).hold) continue;
-      if (wanted.has(blockKey(e.role, e.axle, e.dir === '+' ? '-' : '+')) || harmOf(e.role, e.axle, e.dir, null, st)) continue;
+      if (wanted.has(blockKey(e.role, e.axle, e.dir === '+' ? '-' : '+')) || harmOf(e.role, e.axle, e.dir, null, st) || aeroHold(e.role, e.axle, e.dir, null, analysis)) continue;
       const r = resolve(setup, e.role, e.axle, e.dir, blocked);
       if (!r.params.length) continue;
       const change = buildChange(e.role, e.dir, r.params, 1);
@@ -702,6 +738,8 @@
     const best = main.filter((f) => out.helps.indexOf(f) >= 0).sort((a, b) => weight(b) - weight(a))[0];
     if (worst && (!best || weight(worst) > weight(best) * 1.1)) return say('against', 'Makes ' + lowerFirst(worst.title) + ' worse' + (best ? ', which matters more here than ' + lowerFirst(best.title) : '') + '.');
     if (worst) out.reasons.push('Also makes ' + lowerFirst(worst.title) + ' worse.');
+    const aeroWhy = [null].concat(main).map((f) => aeroHold(idea.role, axle, dir, f, { findings })).find(Boolean);
+    if (aeroWhy) return say('try', aeroWhy.charAt(0).toUpperCase() + aeroWhy.slice(1) + '.');
     if (out.aim === 'pace') return say('try', 'For lap time: judged on where the lap gains or loses after your next run.');
     if (target && out.helps.indexOf(target) < 0) return say('try', 'Not one of the app\'s usual answers for ' + lowerFirst(target.title) + '. Worth one run: the app will judge it against that.');
     if (!main.length) return say('try', 'Answers none of the problems on the car now. Judged on lap time after your next run.');
@@ -760,5 +798,5 @@
     return SU().refresh(c);
   }
 
-  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey, lapSays, againstStreak, TRACK_BOUND, LAP_HOLD, LAP_LEAN };
+  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, aeroHold, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey, lapSays, againstStreak, TRACK_BOUND, LAP_HOLD, LAP_LEAN };
 })(typeof window !== 'undefined' ? window : globalThis);

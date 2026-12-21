@@ -518,6 +518,107 @@ throttle too early follows the ticked changes run after run: the front bar is so
 twice (the push mid-corner goes from 63% to nothing), traction control raised twice, rear
 toe once, and on the fourth run the app stops changing the car.
 
+## Wings and ride height: when an aero change is not offered
+
+More front wing moves the aero balance forward, which cures understeer at speed. It does
+that only while the conditions below hold, so the app checks them before it offers an aero
+change. A change that fails one moves to "Not offered, and why" with the reason.
+
+- **That end of the car is not already on the ground.** More downforce pushes the car
+  lower. At a critical height the front wing or the floor stalls, front downforce stops
+  rising, and the car pushes more, not less.
+  - Lowering an end that has a "close to the ground" finding is never offered, whatever the
+    size of the finding.
+  - Adding wing at that end ("Add front downforce" for the front, "Add rear wing" for the
+    rear) is not offered when the finding is at its full size (under 4 mm for 2.4% of the
+    lap or more) or when you reported the car bottoming. Below that it is offered, and the
+    cost line carries the warning. The reason for the two levels is under "Checked" below.
+  - The same holds for taking back an earlier change, for one more step of a change your
+    lap times rewarded, and for your own idea under "Try one anyway", which is marked "try"
+    with the reason.
+  - Lowering the other end is never offered as the answer to a "close to the ground"
+    finding.
+- **The opposite of a held wing change is not offered either.** When "Add rear wing" is held
+  because the rear is on the ground, "Take off rear wing" is not offered for a smaller
+  finding: the balance still asks for the wing, and it is only waiting. Raising that end is
+  still offered.
+- **The car does not push as much in slow corners.** Downforce does little at low speed.
+  When the understeer in slow corners (under 100 km/h) is at least 0.67 of what it is in the
+  faster ones in the same part of the corner, or it is found in all corners, or you report
+  feeling it in slow corners, the cause is mechanical. No wing change is offered for it, nor
+  more rake as an aero answer in fast corners, and the mechanical changes stand alone. The
+  count of corners where you lift on exit is not a measure of slow-corner understeer and is
+  left out. The baseline builder applies the same test to a car's recurring tendencies.
+- **A finding held this way is not called a dead end.** "No setup route left: drive around
+  it" is not shown for a finding whose usual answers are waiting on one of these conditions:
+  the route is to fix the condition first.
+- **What the change costs is said.** The cost line reads: more drag, the front runs lower
+  under the load, and little changes in slow corners.
+
+A front made stiff enough to carry more wing gives up grip in slow corners. The app does not
+measure that, so it is in the cost line only.
+
+The ride-height channel is height above the ground. On the Super Formula SF23 at Watkins
+Glen the garage front height was 22.1 mm and the channel's median was 14.2 mm at 120 to
+180 km/h, 11.7 mm at 180 to 240 and 8.8 mm above 240: it falls as the load rises, as ground
+clearance does. Readings below zero are short compressions at the same places each lap. An
+earlier version of this rule ignored a "close to the ground" finding when the lowest reading
+was more than 2 mm below zero; that was wrong and is removed.
+
+Sources, read 21 December 2026 (the first three in full, the fourth from its abstract):
+
+- Newbon, Sims-Williams and Dominy, "Aerodynamic Analysis of Grand Prix Cars Operating in
+  Wake Flows", SAE 2017: too little front downforce gives understeer at speed; nose-down
+  pitch moves the balance forward. https://durham-repository.worktribe.com/OutputFile/1374051
+- Gary Anderson in The Race, 2 September 2020: a front wing pushed to its critical height
+  stalls, and stiffening the car to prevent it adds low-speed understeer.
+  https://www.the-race.com/formula-1/gary-anderson-what-renault-should-do-about-its-downforce-oddity.md
+- James Allison (Mercedes) in Autosport, 9 September 2024: springs stiff enough for peak
+  downforce cost performance at low speed.
+  https://www.autosport.com/f1/news/from-red-bulls-monster-to-ferraris-high-speed-bouncing-whats-behind-f1s-car-balance-problems/10652642/
+- University of Southampton wind-tunnel study of rake on a body with a diffuser: downforce
+  rises as the gap closes only down to a critical height. https://eprints.soton.ac.uk/509221/
+
+Checked on the owner's 109 runs (21 December 2026), against the code before the change:
+
+- Why a wing is held only at the full size of the finding. The owner added front and rear
+  wing together four times with that end close to the ground for 0.6 to 1.5% of the lap.
+  The lap fell every time (0.13 to 0.84%, fuel-adjusted) and the "close to the ground"
+  finding grew every time (for example from 0.44 to 0.69 of full size). So more wing does
+  push the car lower, as the sources say, but at that level it paid. A first version that
+  held the wing for any such finding scored 3 right and 14 wrong on the Watkins Glen series
+  against 9 and 18 before; it was replaced. No run adds wing from a full-size finding, so
+  that level rests on the sources alone.
+- 43 runs have a "close to the ground" finding, 25 of them at full size. Before, 17 changes
+  were offered that lower a low end or add wing at an end on the ground; now none is.
+- The offered list changed in 11 runs: 5 in the Super Formula SF23, 4 in the Super Formula
+  Lights, 2 in the F4. "Add front downforce" is offered 10 times, down from 14; a lower ride
+  height 22, down from 37; a higher one 84, up from 76; "Add rear wing" 7, as before.
+- Reasons given: on the ground 34 times (rear height 10, front height 4, front wing 8, rear
+  wing 12); the opposite of a held change 11; as much understeer in slow corners 5, all in
+  the F4.
+- "No setup route left" is shown for 149 findings, down from 159, and for none it was not
+  shown for before.
+- `tools/replay.js` over the six series of winged cars: where the advice took a side on a
+  change the owner then made, it was right 34 times and wrong 37, against 37 and 41 before.
+  That is no real difference: the stopwatch neither supports nor contradicts these
+  conditions.
+- The Formula Ford, which has no wings, is unchanged in all 52 runs.
+
+Limits:
+
+- These conditions say when an aero change is unlikely to do what the rule expects. The
+  owner always moved the front and rear wings together, so his runs cannot show what the
+  front wing does alone.
+- Holding "Add rear wing" for a rear on the ground follows from the same load reasoning as
+  the front; the sources above describe the front and the floor, not the rear wing by name.
+- The rake condition did not act on any of the 109 runs.
+- The slow-corner test is applied to understeer only. Oversteer in fast corners beside equal
+  oversteer in slow ones still gets "Add rear wing": the sources read are about the front,
+  and the owner's request was about front wing and understeer.
+- "Slow" is a fixed 100 km/h. On a high-downforce car a 95 km/h corner still has some aero
+  load, which is why the cost line says "little" and not "nothing".
+
 ## Fuel, tyre wear, and race or qualifying
 
 The Setup advice tab asks what the setup is for:

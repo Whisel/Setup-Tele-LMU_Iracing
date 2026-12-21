@@ -77,6 +77,7 @@
       if (tnd.count < 2) continue;
       const opt = STA.advisor.ruleFor(tnd).find((x) => {
         const axle = x.axle === '@' ? tnd.axle : x.axle;
+        if (STA.advisor.aeroHold(x.role, axle || null, x.dir, tnd, { findings: (opts.tendencies || []).filter((t) => t.count >= 2) })) return false;
         return STA.advisor.resolve(reference, x.role, axle || null, x.dir, { blocked: opts.blocked || null, limits: opts.limits || null, contested: opts.contested || null }).params.length > 0;
       });
       if (!opt) continue;
