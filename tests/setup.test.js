@@ -102,7 +102,6 @@ test('applyChange: steps respect the range, numeric values keep their unit, repe
   assert.strictEqual(bias.raw, 'Move brake bias forward by 0.5% (from 51.5:48.5)');
 });
 
-/* Garage names taken from the iRacing manuals for the two Super Formula cars. */
 const SF23 = { TiresAero: { FrontAero: { FlapAngle: '21.0 deg' }, RearAero: { WingAngle: '14.0 deg', GurneyFlap: '5 mm' },
   AeroCalculator: { FrontRhAtSpeed: '15.0 mm', DownforceBalance: '44.1%' } },
   Chassis: { Front: { ArbDiameter: '18 mm' }, LeftFront: { RideHeight: '18.0 mm' }, RightFront: { RideHeight: '18.0 mm' }, LeftRear: { RideHeight: '45.0 mm' }, RightRear: { RideHeight: '45.0 mm' } } };
@@ -116,10 +115,8 @@ test('wings and flaps: the end of the car comes from the name or the section, an
   const sfl = STA.setup.fromIracing(SFL, { car: 'Super Formula Lights', track: 'Suzuka', name: 'sfl' });
   assert.deepStrictEqual(roles(sfl), { aeropackage: 'aeroTrim:', frontflapconfiguration: 'frontAeroPart:front', frontflapangle: 'frontAero:front', frontflapgurneyflap: 'frontAeroPart:front',
     rearupperflapangle: 'rearWing:rear', rearbeamwingangle: 'rearAeroPart:rear' });
-  // a front wing is never read as the rear wing, whatever it is called
   const other = STA.setup.fromIracing({ Aero: { FrontWingAngle: '5.0 deg', RearWingAngle: '9.0 deg', RearWingWicker: '0.5 in' }, Chassis: { Rear: { WingAngle: '6 deg' }, Front: { WingAngle: '3 deg' } } }, { car: 'x', track: 'x', name: 'x' });
   assert.deepStrictEqual(other.params.map((p) => p.role + ':' + p.axle), ['frontAero:front', 'rearWing:rear', 'rearAeroPart:rear', 'rearWing:rear', 'frontAero:front']);
-  // unchanged: GT3 splitter and wing, LMU wings
   const gt3 = STA.setup.fromIracing(STA.yaml.parse(SETUP_YAML).CarSetup, { car: 'Test GT3', track: 'x', name: 'x' });
   assert.deepStrictEqual([roles(gt3).rearwingsetting, roles(gt3).frontsplitter], ['rearWing:rear', 'frontAero:front']);
 });
@@ -139,7 +136,6 @@ test('Super Formula: the front flap is offered for fast-corner understeer, and a
   const a = STA.setup.fromIracing(SFL, { car: 'Super Formula Lights', track: 'Suzuka', name: 'a' }), b = STA.setup.fromIracing(tree, { car: 'Super Formula Lights', track: 'Suzuka', name: 'b' });
   const ch = STA.learning.changesBetween(a, b).map((c) => c.key + ' ' + c.from + ' → ' + c.to).sort();
   assert.deepStrictEqual(ch, ['aeroTrim||- Medium DF → Low DF', 'frontAero|front|- 18.0 deg → 16.5 deg', 'rearWing|rear|- 12.0 deg → 9.0 deg']);
-  // the flap type went down and the gurney went up in the same step: no single direction, so it is not judged as one change
   const only = JSON.parse(JSON.stringify(SFL)); only.TiresAero.AeroSetup.FrontFlapGurneyFlap = '10mm';
   const g = STA.learning.changesBetween(a, STA.setup.fromIracing(only, { car: 'Super Formula Lights', track: 'Suzuka', name: 'c' }));
   assert.deepStrictEqual(g.map((c) => [c.key, c.title, c.from, c.to]), [['frontAeroPart|front|+', 'Add front flap gurney or a bigger flap', 'None', '10mm']]);

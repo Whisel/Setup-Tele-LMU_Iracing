@@ -1,16 +1,3 @@
-/* Suggests a starting setup for a car at a track.
-
-   Order of preference, checked every time before anything new is proposed:
-     1. a setup you were already working on for this car at this track
-     2. a setup of yours for this car at another track, adapted to this one
-     3. the sim's own baseline (or any setup you pick), adapted to this track
-
-   "Adapted" means a small number of general changes driven by the track's
-   character (how much of the lap is flat out, how the corners split between
-   slow and fast, how bumpy it is), your stated preference for a stable or a
-   lively car, and balance problems that keep showing up in your earlier
-   sessions with the same car. It is a starting point to be refined with the
-   setup advice, not a tuned setup. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -18,7 +5,6 @@
 
   const isSimBaseline = (s) => !!(s.tags && s.tags.simBaseline) || /\bbaseline\b|\bdefault\b|\bfixed\b/i.test(s.name || '');
 
-  /* Look through the library for earlier work on this car. */
   function findPrevious(allSetups, q) {
     const mine = allSetups.filter((s) => s.sim === q.sim);
     const car = (s) => STA.library.sameCar(s.car, q.car), track = (s) => STA.library.sameTrack(s.track, q.track);
@@ -31,7 +17,6 @@
     return { sameCombo, sameCar, sameClassTrack, simBaselines };
   }
 
-  /* Which starting point to recommend, in words. */
   function recommend(prev) {
     if (prev.sameCombo.length) {
       const s = prev.sameCombo[0];
@@ -42,7 +27,6 @@
     return { mode: 'none', setup: null, text: 'No setup for this car in the library yet. Load the sim baseline (or any setup for this car) first, then build from it.' };
   }
 
-  /* Describe a track in words from its measured profile. */
   function readTrack(profile, pref) {
     pref = pref || {};
     const out = { downforce: 'medium', surface: 'smooth', corners: 'mixed', why: [] };
@@ -63,14 +47,10 @@
     return out;
   }
 
-  /* Build a baseline on top of `reference`.
-     opts = { profile, pref: { downforce, surface, corners, balance: 'stable'|'neutral'|'lively' },
-              tendencies: [{ kind, phase, band, count }], track, name } */
   function build(reference, opts) {
     opts = opts || {};
     const pref = opts.pref || {}, track = readTrack(opts.profile, pref);
     const net = new Map();
-    // needs: a change that only makes sense together with another one (named by its "role|axle").
     const want = (role, axle, n, why, needs) => {
       const key = role + '|' + (axle || '');
       const e = net.get(key) || { role, axle, n: 0, why: [], needs: needs || null };
@@ -90,10 +70,8 @@
     if (pref.balance === 'stable') { want('arb', 'rear', -1, 'You asked for a stable car'); want('brakeBias', null, 1, 'You asked for a stable car'); }
     if (pref.balance === 'lively') { want('arb', 'front', -1, 'You asked for a car that rotates'); want('brakeBias', null, -1, 'You asked for a car that rotates'); }
 
-    // Known limits for this car, so no step below goes past them.
     if (STA.carLimits) STA.carLimits.apply(reference, opts.track || reference.track, opts.limits || null);
 
-    // Balance problems seen repeatedly with this car in earlier sessions.
     const usedHistory = [];
     for (const tnd of opts.tendencies || []) {
       if (tnd.count < 2) continue;
@@ -117,12 +95,11 @@
       const n = U.clamp(e.n, -3, 3), dir = n > 0 ? '+' : '-';
       const why = Array.from(new Set(e.why)).join('; ');
       if (e.needs && !touched.has(e.needs)) { notApplied.push({ label: STA.advisor.labelFor(e.role, e.axle), why, reason: 'only wanted together with the ' + STA.advisor.labelFor.apply(null, e.needs.split('|')).toLowerCase() + ' change, which was not made' }); continue; }
-      // The wanted setting first, then other ways to get the same effect if it cannot move.
       const tries = [{ role: e.role, axle: e.axle || null, dir }].concat(STA.advisor.equivalents(e.role, e.axle || null, dir));
       let done = false, firstWhy = null;
       for (const t of tries) {
         const key = t.role + '|' + (t.axle || '');
-        if (t !== tries[0] && (touched.has(key) || net.has(key))) continue; // do not stack onto a setting the baseline already moves
+        if (t !== tries[0] && (touched.has(key) || net.has(key))) continue;
         const r = STA.advisor.resolve(setup, t.role, t.axle, t.dir, blocked);
         if (!r.params.length) { if (!firstWhy) firstWhy = r.why; continue; }
         const change = STA.advisor.buildChange(t.role, t.dir, r.params, t === tries[0] ? Math.abs(n) : 1);
@@ -142,7 +119,6 @@
       }
       if (!done) notApplied.push({ label: STA.advisor.labelFor(e.role, e.axle), why, reason: (firstWhy || 'not adjustable on this car').replace(/^.*?\((.*)\)$/, '$1') });
     }
-    // A starting setup that is itself outside the limits is pulled back inside them.
     if (STA.carLimits) {
       STA.carLimits.apply(setup, opts.track || reference.track, opts.limits || null);
       for (const v of STA.carLimits.violations(setup)) {
@@ -155,7 +131,6 @@
     return { setup, changes, notApplied, track, usedHistory };
   }
 
-  /* Count how often each balance finding shows up across stored sessions of this car. */
   function tendencies(sessionSummaries, q) {
     const counts = new Map();
     for (const s of sessionSummaries) {

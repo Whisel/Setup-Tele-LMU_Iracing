@@ -1,9 +1,3 @@
-/* A small driving simulation used to build test recordings with known answers.
-
-   The circuit is a closed loop of four right-hand corners (radii 40, 120, 60 and
-   250 m) joined by straights. A point-mass car drives it at its grip limit, so
-   lap length, lap times and where the corners are can all be computed exactly
-   and compared with what the app reports. */
 const G = 9.80665;
 
 function buildTrack() {
@@ -12,19 +6,14 @@ function buildTrack() {
   const segs = [['S', a / 2], ['R', r[0]], ['S', b], ['R', r[1]], ['S', c], ['R', r[2]], ['S', d], ['R', r[3]], ['S', a / 2]];
   const kappa = [];
   for (const [type, v] of segs) {
-    const len = type === 'S' ? v : (Math.PI / 2) * v, n = Math.round(len * 2); // 0.5 m steps
-    for (let i = 0; i < n; i++) kappa.push(type === 'S' ? 0 : -(len / (n * 0.5)) / v); // right turn = negative curvature
+    const len = type === 'S' ? v : (Math.PI / 2) * v, n = Math.round(len * 2);
+    for (let i = 0; i < n; i++) kappa.push(type === 'S' ? 0 : -(len / (n * 0.5)) / v);
   }
-  // ease curvature in and out over ~25 m so loads build up like a real corner
   const n = kappa.length, k2 = new Float64Array(n), w = 25;
   for (let i = 0; i < n; i++) { let s = 0; for (let j = -w; j <= w; j++) s += kappa[(i + j + n) % n]; k2[i] = s / (2 * w + 1); }
   return { ds: 0.5, n, kappa: k2, length: n * 0.5, radii: r };
 }
 
-/* Limit speed profile for one lap; grip scales cornering and braking.
-   car.vTop: top speed (m/s). car.slowGrip / car.fastGrip scale cornering grip in the slow
-   corners (under 28 m/s) and the fast ones (over 45 m/s): less wing is a higher vTop with a
-   lower fastGrip; an understeering car is a lower slowGrip. */
 function speedProfile(track, grip, car) {
   car = car || {};
   const { n, kappa, ds } = track, vTop = car.vTop || 78, aLat = 1.9 * G * grip, aBrk = 1.6 * G * grip;
@@ -42,13 +31,9 @@ function speedProfile(track, grip, car) {
   return v;
 }
 
-/* Drive `laps` complete laps plus a part lap before and after.
-   opts.understeer adds extra steering near the limit in the slow corners.
-   Returns samples at `hz` plus the true lap times. */
 function drive(opts) {
   opts = Object.assign({ laps: 3, hz: 60, understeer: 0, grips: [1.0, 0.985, 1.01, 0.97, 1.0] }, opts);
   const track = buildTrack(), { n, ds, kappa, length } = track;
-  // position of every track point
   const X = new Float64Array(n + 1), Y = new Float64Array(n + 1); let th = 0;
   for (let i = 0; i < n; i++) { th += kappa[i] * ds; X[i + 1] = X[i] + Math.cos(th) * ds; Y[i + 1] = Y[i] + Math.sin(th) * ds; }
 
@@ -71,13 +56,13 @@ function drive(opts) {
       out.kap.push(kappa[i] + (kappa[i2] - kappa[i]) * f);
       out.x.push(X[i] + (X[i + 1] - X[i]) * f); out.y.push(Y[i] + (Y[i + 1] - Y[i]) * f);
       out.ax.push((v1 * v1 - v0 * v0) / (2 * ds));
-      if (nextSample >= lastLapShownAt) shown = lastLapTime; // the sim posts the lap time a moment after the line
+      if (nextSample >= lastLapShownAt) shown = lastLapTime;
       out.lastLap.push(shown);
       nextSample += 1 / opts.hz;
     }
     t += dt;
   }
-  const m = out.t.length, K = 2.7 * 14 * (180 / Math.PI), C = 6; // deg per (1/m), deg per g
+  const m = out.t.length, K = 2.7 * 14 * (180 / Math.PI), C = 6;
   const yawRate = new Float64Array(m), velX = new Float64Array(m), velY = new Float64Array(m), RATIO = 14, ARM = 1.35, RAD = Math.PI / 180;
   const steer = new Float64Array(m), latG = new Float64Array(m), thr = new Float64Array(m), brk = new Float64Array(m), gear = new Int32Array(m), rpm = new Float64Array(m);
   for (let j = 0; j < m; j++) {
@@ -85,23 +70,13 @@ function drive(opts) {
     latG[j] = a;
     let s = K * out.kap[j] + C * a;
     if (opts.understeer && out.v[j] < 28) s += Math.sign(a) * opts.understeer * 80 * Math.pow(Math.min(1, Math.abs(a) / 1.9), 4);
-    // Rear slip angle: 4 degrees at the limit. opts.looseExit adds a slide under power out of slow corners;
-    // the driver takes off lock to hold the line.
     let rear = 4 * Math.min(1, Math.abs(a) / 1.9);
     const slowCorner = out.v[j] < 28 && Math.abs(a) > 1.0;
     if (opts.looseExit && slowCorner && out.ax[j] > 0.3) { rear += 7 * opts.looseExit; s -= Math.sign(a) * RATIO * 7 * opts.looseExit; }
-    // opts.looseEntry: the rear slides on the way into slow corners, while the car is still slowing down.
-    // opts.looseOn: the laps (counted from 0) on which looseEntry happens; every lap when it is not given.
     if (opts.looseEntry && (!opts.looseOn || opts.looseOn.includes(out.lap[j])) && out.v[j] < 40 && Math.abs(a) > 1.0 && out.ax[j] < -0.5) { rear += 7 * opts.looseEntry; s -= Math.sign(a) * RATIO * 7 * opts.looseEntry; }
-    // opts.looseLift: the rear comes round through the middle of slow corners with both pedals released (the car is
-    // coasted there: see thr below). opts.looseOn limits it to some laps, as for looseEntry.
     const coasting = opts.looseLift && slowCorner && Math.abs(out.ax[j]) <= 0.3;
     if (coasting && (!opts.looseOn || opts.looseOn.includes(out.lap[j]))) { rear += 7 * opts.looseLift; s -= Math.sign(a) * RATIO * 7 * opts.looseLift; }
     yawRate[j] = out.v[j] * out.kap[j]; velX[j] = out.v[j];
-    // opts.rotate: the car yaws faster than its path curves, the steering what the corner needs: while it is slowing
-    // into a corner (turned in on the brakes), or with opts.rotateOn === 'power' under power out of slow corners (a
-    // driven wheel spinning). opts.rotateRear puts the rear that much past its normal angle while it does (0.6 = 1.6
-    // times). Near its normal angle this is not a slide.
     const turning = opts.rotate && (opts.rotateOn === 'power' ? slowCorner && out.ax[j] > 0.3 : Math.abs(a) > 1.0 && out.ax[j] < -0.5);
     if (turning) { yawRate[j] *= 1 + opts.rotate; rear *= 1 + (opts.rotateRear || 0); }
     velY[j] = ARM * yawRate[j] - Math.tan(rear * RAD * Math.sign(a)) * out.v[j];

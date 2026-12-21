@@ -11,10 +11,10 @@ const osExitHigh = { id: 'os-exit-high', kind: 'oversteer', phase: 'exit', band:
 test('what was felt is worked in: agreement counts for more, the opposite sets the telemetry aside, the rest is added', () => {
   const an = { findings: [usMidLow, usEntryLow, osExitHigh], notes: [] };
   const notes = { felt: [
-    { kind: 'oversteer', phase: 'mid', band: 'low', amount: 2 },       // the telemetry read understeer here
-    { kind: 'understeer', phase: 'entry', band: 'all', amount: 1 },    // agrees
-    { kind: 'balanced', phase: 'exit', band: 'all' },                  // the telemetry read oversteer here
-    { kind: 'frontLock', amount: 1 },                                   // not measured
+    { kind: 'oversteer', phase: 'mid', band: 'low', amount: 2 },
+    { kind: 'understeer', phase: 'entry', band: 'all', amount: 1 },
+    { kind: 'balanced', phase: 'exit', band: 'all' },
+    { kind: 'frontLock', amount: 1 },
   ] };
   const m = F.merge(an, notes);
   assert.deepStrictEqual(m.setAside.map((f) => [f.id, f.because.title]), [['us-mid-low', 'Mid-corner oversteer in slow corners'], ['os-exit-high', 'Corner exit balanced in all corners']]);
@@ -24,9 +24,7 @@ test('what was felt is worked in: agreement counts for more, the opposite sets t
   assert.deepStrictEqual([entry.agreed, entry.confidence, entry.severity, entry.feltKey], [true, 'high', 0.7, 'understeer|entry|all']);
   assert.match(entry.evidence, /You felt it too \(a little\)\./);
   assert.strictEqual(m.findings[0].id, 'felt-oversteer-mid-low', 'what was felt a lot comes first');
-  // nothing noted: the analysis is unchanged
   assert.deepStrictEqual(F.merge(an, { felt: [] }).findings, an.findings);
-  // "felt good" changes nothing in the findings but is kept
   assert.strictEqual(F.merge(an, { felt: [{ kind: 'good' }] }).good, true);
 });
 
@@ -54,29 +52,22 @@ test('each idea gets a verdict against the rules, the other problems, the limits
   const wrong = judge({ role: 'tc', axle: null, dir: '-', for: 'oversteer|exit|low' });
   assert.deepStrictEqual([wrong.verdict, wrong.reasons[0]], ['against', 'Usually makes corner exit oversteer in slow corners worse: the usual answer is the opposite.']);
 
-  // softening the front bar helps the entry understeer, but also frees the rear on exit, which was felt a lot
   const front = judge({ role: 'arb', axle: 'front', dir: '-', for: 'understeer|entry|low' });
   assert.deepStrictEqual([front.verdict, front.reasons[0]], ['against', 'Makes corner exit oversteer in slow corners worse, which matters more here than corner entry understeer in slow corners.']);
-  // with only the entry understeer felt, it is a good idea
   const alone = STA.advisor.judgeIdea({ role: 'arb', axle: 'front', dir: '-', for: 'understeer|entry|low' }, F.merge({ findings: [] }, { felt: [notes.felt[1]] }).findings, setup, {});
   assert.strictEqual(alone.verdict, 'good');
 
-  // front camber is no usual answer to exit oversteer: worth one run, judged afterwards
   const odd = judge({ role: 'camber', axle: 'front', dir: '+', for: 'oversteer|exit|low' });
   assert.deepStrictEqual([odd.verdict, odd.reasons[0]], ['try', 'Not one of the app\'s usual answers for corner exit oversteer in slow corners. Worth one run: the app will judge it against that.']);
 
-  // for lap time, and with no reason
   assert.strictEqual(judge({ role: 'rearWing', dir: '-', for: 'pace' }).verdict, 'try');
   assert.match(judge({ role: 'camber', axle: 'rear', dir: '+', for: 'none' }).reasons[0], /^Answers none of the problems/);
-  // a setting this car does not have
   assert.deepStrictEqual([judge({ role: 'brakeDuct', axle: 'front', dir: '-', for: 'none' }).verdict, judge({ role: 'brakeDuct', axle: 'front', dir: '-', for: 'none' }).reasons[0]], ['impossible', 'Front brake ducts (not adjustable on this car)']);
 
-  // the car's own record: it made this worse here before
   const outcomes = new Map([['tc||+', { tried: 1, helped: 0, none: 0, hurt: 1, dead: 0, by: { 'oversteer|exit': { tried: 1, helped: 0, none: 0, hurt: 1, dead: 0 } } }]]);
   const burnt = judge({ role: 'tc', axle: null, dir: '+', for: 'oversteer|exit|low' }, { outcomes });
   assert.deepStrictEqual([burnt.verdict, burnt.reasons[0]], ['against', 'Made corner exit oversteer in slow corners worse on this car before (1 of 1 run).']);
 
-  // the car's limits
   const flat = setupFor((y) => y.replace('TractionControlSetting: 4', 'TractionControlSetting: 4'));
   for (const p of flat.params) if (p.role === 'tc') { p.hi = p.num; p.hiSrc = 'set by you'; }
   assert.strictEqual(STA.advisor.judgeIdea({ role: 'tc', dir: '+', for: 'oversteer|exit|low' }, m.findings, flat, {}).verdict, 'impossible');
@@ -84,19 +75,15 @@ test('each idea gets a verdict against the rules, the other problems, the limits
 
 test('a change that works against what was felt is left out; the driver\'s own idea still goes in', () => {
   const setup = setupFor();
-  // the telemetry asks for a stiffer rear bar (mid-corner understeer); the driver felt the rear loose on exit, a lot
   const notes = { felt: [{ kind: 'oversteer', phase: 'exit', band: 'low', amount: 2 }], ideas: [{ role: 'arb', axle: 'rear', dir: '-', for: 'oversteer|exit|low' }] };
   const m = F.merge({ findings: [Object.assign({}, usMidLow, { severity: 0.95 })], notes: [] }, notes);
   const plain = STA.advisor.advise(m, setup, {});
-  // a stiffer rear bar would loosen the exit the driver felt step out: it is left out, with the reason
   assert.ok(!plain.suggestions.some((s) => s.blockKey === 'arb|rear|+'), plain.suggestions.map((s) => s.blockKey).join(', '));
   const out = plain.held.find((h) => h.finding === 'Mid-corner understeer in slow corners');
   assert.deepStrictEqual(out.items.map((i) => [i.title, i.why]), [['Stiffen the rear anti-roll bar', 'would loosen the rear on corner exit, where you already felt it step out']]);
   assert.strictEqual(plain.suggestions[0].blockKey, 'arb|front|-', 'the understeer is cured from the front instead');
-  // and the app does not answer the felt exit oversteer by adding understeer where the front already pushes
   assert.ok(!plain.suggestions.some((s) => s.blockKey === 'arb|rear|-'));
   assert.ok(plain.held.some((h) => h.items.some((i) => i.title === 'Soften the rear anti-roll bar' && /would add understeer mid-corner, where the front already pushes/.test(i.why))));
-  // the driver's own idea is still theirs to try, with what it costs said plainly
   const adv = STA.advisor.advise(m, setup, { ideas: notes.ideas });
   const soft = adv.suggestions.find((s) => s.blockKey === 'arb|rear|-');
   assert.ok(soft && soft.yours);
@@ -118,8 +105,6 @@ test('ideas are ranked with the app\'s own changes; the unsound ones are held ba
   assert.match(adv.heldBack[0].instead, /./, 'with the app\'s own answer for the same problem');
   assert.ok(!adv.suggestions.some((s) => s.blockKey === 'arb|rear|+'));
 });
-
-/* ---------- learning from what was felt ---------- */
 
 let runNo = 0;
 const bal0 = () => ({ entry: { low: 0, medium: 0, high: 0, all: 0 }, mid: { low: 0, medium: 0, high: 0, all: 0 }, exit: { low: 0, medium: 0, high: 0, all: 0 } });
@@ -146,13 +131,11 @@ test('an idea that was made is judged against its reason, by what was felt on th
   const gone = judgeWith({ felt: [{ kind: 'frontLock', amount: 1 }] });
   assert.deepStrictEqual([gone.targets[0].word, gone.targets[0].text], ['better', 'you no longer felt it']);
 
-  // nothing noted after: the telemetry decides, and here it never showed the problem
   const blind = judgeWith(null);
   assert.strictEqual(blind.targets[0].byFeel, undefined);
   assert.strictEqual(blind.cause, 'notSeen');
   assert.match(blind.rethink, /Note what you felt after the next run/);
 
-  // the tallies: what was learned is the driver's reason, so the next time the same idea comes up it is known
   const feelMap = { [r1.id]: before, [r2.id]: { felt: [{ kind: 'oversteer', phase: 'exit', band: 'low', amount: 1 }] } };
   const know = STA.learning.knowledge([r1, r2], [a, b], { sim: 'iracing', car: 'Test GT3' }, null, feelMap);
   const st = know.stats.get('tc||+');
@@ -162,15 +145,13 @@ test('an idea that was made is judged against its reason, by what was felt on th
 });
 
 test('a change the app suggested for a felt problem is judged by the feel too, and an unexpected felt gain is credited', () => {
-  const a = setupFor(), b = setupFor((y) => y.replace('ArbBlades: 3', 'ArbBlades: 2')); // softer front bar
+  const a = setupFor(), b = setupFor((y) => y.replace('ArbBlades: 3', 'ArbBlades: 2'));
   const r1 = run(a), r2 = run(b);
   const before = { felt: [{ kind: 'understeer', phase: 'entry', band: 'low', amount: 2 }, { kind: 'frontLock', amount: 1 }] };
   const j = STA.learning.judge(r1, r2, a, b, null, null, { before, after: { felt: [{ kind: 'frontLock', amount: 1 }] } });
   const c = j.changes[0];
   assert.deepStrictEqual([c.why, c.yours, c.targets.map((t) => [t.title, t.word])], ['app', undefined, [['Corner entry understeer in slow corners', 'better']]]);
-  // front locking did not move (still a little): no bonus for it
   assert.deepStrictEqual(j.bonus, []);
-  // the same change, and the locking went away too: credited as an unexpected gain
   const j2 = STA.learning.judge(r1, r2, a, b, null, null, { before, after: { felt: [{ kind: 'good' }] } });
   assert.deepStrictEqual(j2.bonus.map((x) => [x.key, x.text]), [['frontLock', 'you felt the car good']]);
 });
@@ -179,7 +160,7 @@ test('the library keeps one note per thing felt and one idea per setting', () =>
   const L = STA.library.feel, sid = 'feel-store-test';
   L.put(sid, { felt: [], ideas: [] });
   L.addFelt(sid, { kind: 'understeer', phase: 'entry', band: 'low', amount: 1 });
-  L.addFelt(sid, { kind: 'oversteer', phase: 'entry', band: 'low', amount: 2 }); // replaces: the same part of the corner
+  L.addFelt(sid, { kind: 'oversteer', phase: 'entry', band: 'low', amount: 2 });
   L.addFelt(sid, { kind: 'frontLock', amount: 1 });
   assert.deepStrictEqual(L.get(sid).felt.map((x) => x.kind), ['oversteer', 'frontLock']);
   L.addFelt(sid, { kind: 'good' });

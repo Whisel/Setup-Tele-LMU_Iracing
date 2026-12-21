@@ -1,26 +1,3 @@
-/* Tyre temperatures: where on the lap they spike, whether they sit in their working
-   window, and how quickly they get there after leaving the pits.
-
-   What the two sims record (checked on real files):
-     iRacing  surface temperatures (inner, middle, outer) all the way round the lap. They
-              swing hard: up 10–30 °C in a corner, down again on the straight, and on
-              average they read 20–35 °C under the carcass readings iRacing takes when the
-              car stops in the pits. So on track they show *where* a tyre heats up,
-              compared with that tyre's own lap; whether a tyre is too cold or too hot is
-              judged from the pit readings, which are what iRacing's window refers to.
-     LMU      tyre temperatures that move slowly and sit within a few degrees of the
-              carcass temperature, so they are held to the window directly. They are too
-              smooth to show short spikes.
-
-   The window is, in this order: the one the driver set for the car (for example from the
-   ideal temperature LMU shows in its pit menu), a published figure for the car or class
-   (PUBLISHED below), or a general guide (80–100 °C).
-
-   Published figures were searched for in December 2026, for every class in both sims.
-   Only one could be used. iRacing's manuals give no target temperature for any car opened
-   (nine manuals), and the coaching figures for its GT3 cars disagree (80–90 °C and
-   85–105 °C) and are for on-track readings, not the pit readings the app judges by; so no
-   iRacing car has an entry. For LMU, Studio 397 publishes a window for LMP3 only. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -28,20 +5,16 @@
 
   const DEFAULT = { lo: 80, hi: 100 };
   const WHEEL_TEXT = { FL: 'front left', FR: 'front right', RL: 'rear left', RR: 'rear right' };
-  const SMOOTH_M = 30;           // metres of track averaged into one map value (about 1 s at 110 km/h)
-  const REL_STEPS = [5, 15]; // °C above/below the tyre's lap average: a little, a lot
-  const WIN_STEPS = [0, 8];  // °C outside the window: a little, a lot
+  const SMOOTH_M = 30;
+  const REL_STEPS = [5, 15];
+  const WIN_STEPS = [0, 8];
 
-  /* How temperatures in this session can be judged. */
   function modeOf(session) {
     if (!session || !session.ch.tyreTempM) return null;
     if (session.meta.sim === 'lmu') return 'window';
     return session.meta.tyreLive ? 'relative' : null;
   }
 
-  /* Windows a source states for a car or class in one sim. `cls` is matched against the class the recording gives,
-     `car` against its car name (LMU names the entry, e.g. "Ferrari AF Corse 2025 #50:LM", so the class is the main handle).
-     The LMP3 class text has not been seen in a recording: both likely spellings and the two cars the guide covers are matched. */
   const PUBLISHED = [
     { sim: 'lmu', name: 'LMP3', cls: /lmp ?3|^p3$/i, car: /ligier|js ?p325|ginetta|g61/i, lo: 85, hi: 95, by: 'Studio 397, LMP3 Quick Setup Guide (22 December 2025)', url: 'https://lemansultimate.com/?p=3955' },
   ];
@@ -49,17 +22,14 @@
     return PUBLISHED.find((e) => e.sim === sim && ((carClass && e.cls.test(String(carClass).trim())) || (car && e.car.test(String(car))))) || null;
   }
 
-  /* { lo, hi, mine }, with `pub` (the PUBLISHED entry) added when the window comes from a source. */
   function windowFor(sim, car, carClass) {
     const mine = STA.library && STA.library.tyreWindow ? STA.library.tyreWindow.get(sim, car) : null;
     if (mine) return { lo: mine.lo, hi: mine.hi, mine: true };
     const pub = published(sim, car, carClass);
     return pub ? { lo: pub.lo, hi: pub.hi, mine: false, pub } : { lo: DEFAULT.lo, hi: DEFAULT.hi, mine: false };
   }
-  /* Where a window comes from, for a sentence: "your window for this car", "published for LMP3 by …", "a general guide". */
   const sourceText = (win) => (win.mine ? 'your window for this car' : win.pub ? 'published for ' + win.pub.name + ' by ' + win.pub.by : 'a general guide');
 
-  /* Smoothed surface temperature (mean of inner, middle, outer) for one wheel on a lap grid. */
   function surface(g, w) {
     if (!g.tyreTempM) return null;
     const raw = new Float64Array(g.n);
@@ -68,8 +38,6 @@
   }
   const meanOf = (a) => { let s = 0, k = 0; for (const x of a) if (x === x) { s += x; k++; } return k ? s / k : NaN; };
 
-  /* Colour class per point: -2..-1 cold side, 0 neutral, 1..2 hot side.
-     In window mode the neutral band is the window; in relative mode it is the tyre's own lap average. */
   function stepOf(diff, steps) {
     const a = Math.abs(diff); let k = 0;
     if (a > steps[0] || (steps[0] === 0 && a > 0)) k = 1;
@@ -77,8 +45,6 @@
     return diff < 0 ? -k : k;
   }
 
-  /* Map data for one lap: temperatures and colour classes for one wheel (0-3) or the
-     hottest of the four ('hot'). */
   function lapMap(g, which, mode, win) {
     const sm = [0, 1, 2, 3].map((w) => surface(g, w));
     if (!sm[0]) return null;
@@ -89,7 +55,6 @@
       const list = which === 'hot' ? [0, 1, 2, 3] : [which];
       for (const w of list) {
         const t = sm[w][i], d = mode === 'window' ? (t < win.lo ? t - win.lo : t > win.hi ? t - win.hi : 0) : t - means[w];
-        // "hottest" means hottest against its own reference, so a hot rear and a cool front compare fairly
         const score = mode === 'window' ? t : d;
         if (score > best) { best = score; bw = w; }
       }
@@ -100,7 +65,6 @@
     return { temp, diff, cls, wheel, means, all: sm };
   }
 
-  /* Corners where a tyre gets hotter than it does in that tyre's other corners. */
   function hotSpots(session, grids, mode, win) {
     const corners = session.corners || [];
     if (!corners.length || !grids.length || !grids[0].tyreTempM) return [];
@@ -109,7 +73,6 @@
       const per = corners.map(() => []);
       for (const g of grids) {
         const sm = surface(g, w), m = meanOf(sm);
-        // each stretch hotter than the lap average belongs to the corner nearest its peak
         let i = 0;
         while (i < g.n) {
           if (!(sm[i] > m + 4)) { i++; continue; }
@@ -118,8 +81,6 @@
           let ci = -1, dist = Infinity;
           corners.forEach((c, k) => { const dd = pk < c.a ? c.a - pk : pk > c.b ? pk - c.b : 0; if (dd < dist) { dist = dd; ci = k; } });
           if (ci >= 0 && dist * g.step < 150) {
-            // The peak lags the cause (the surface takes time to heat, and the values are smoothed),
-            // so the phase comes from where the temperature climbs fastest on the way up.
             const lag = Math.max(1, Math.round(10 / g.step)), from = Math.max(lag, i - Math.round(60 / g.step));
             let ks = pk, rise = -Infinity;
             for (let q = from; q <= pk; q++) { const r = sm[q] - sm[q - lag]; if (r > rise) { rise = r; ks = q - (lag >> 1); } }
@@ -161,7 +122,6 @@
   };
   function driveTip(spot) { return DRIVE[spot.w < 2 ? 'front' : 'rear'][spot.phase]; }
 
-  /* Average temperature per lap, per run (a run starts each time the car leaves the pits or is reset). */
   function runs(session) {
     const ch = session.ch, hz = session.hz || 60;
     if (!ch.tyreTempM) return [];
@@ -174,10 +134,10 @@
       }
       return k * 3 > 10 * hz ? s.map((x) => x / k) : null;
     };
-    const readings = (session.tyreReadings || []).slice(1); // the first is whatever the tyres held when recording began
+    const readings = (session.tyreReadings || []).slice(1);
     const out = []; let cur = null, prev = null;
     for (const l of session.laps) {
-      const reset = prev && session.breaks && session.breaks.some((b) => b > prev.i0 + 2 * hz && b <= l.i0 + 2 * hz); // each reset counts for one lap only
+      const reset = prev && session.breaks && session.breaks.some((b) => b > prev.i0 + 2 * hz && b <= l.i0 + 2 * hz);
       const read = prev && readings.some((r) => r.i > prev.i1 - 2 * hz && r.i <= l.i0 + 2 * hz);
       if (!cur || startsInPit(l) || reset || read) { cur = { laps: [] }; out.push(cur); }
       const temps = lapAvg(l);
@@ -185,8 +145,6 @@
       prev = l;
     }
     const kept = out.filter((r) => r.laps.length);
-    // the carcass reading taken when this run ended, if the recording has it
-    // where the car drives off: the first sample of a lap that is at speed and off pit road
     const leaves = (l) => { for (let i = l.i0; i < l.i1; i++) if (ch.speed[i] > 10 && !(ch.onPit && ch.onPit[i] > 0.5)) return i; return l.i1; };
     for (const r of kept) {
       const last = session.laps[r.laps[r.laps.length - 1].idx];
@@ -197,7 +155,6 @@
     return kept;
   }
 
-  /* When the tyres came in on each run, and whether timed laps were attempted before that. */
   function warmup(session, mode, win) {
     const all = runs(session), best = session.bestLap ? session.bestLap.time : null;
     for (const r of all) {
@@ -207,15 +164,13 @@
       r.target = [0, 1, 2, 3].map((w) => {
         if (mode === 'window') return win.lo;
         if (clean.length < 3) return null;
-        return U.percentile(clean.map((x) => x.temps[w]), 0.75) - 3; // within 3 °C of where this tyre settles on the run
+        return U.percentile(clean.map((x) => x.temps[w]), 0.75) - 3;
       });
       r.warmAtWheel = [0, 1, 2, 3].map((w) => { if (r.target[w] == null) return null; const k = r.laps.findIndex((x) => x.temps[w] >= r.target[w]); return k < 0 ? null : k; });
       r.warmAt = r.warmAtWheel.some((k) => k == null) ? null : Math.max(...r.warmAtWheel);
-      // the tyre that holds the warm-up back: last to come in, or furthest short if one never did
       const end = r.laps[r.laps.length - 1].temps;
       r.lastWheel = r.warmAt != null ? r.warmAtWheel.indexOf(r.warmAt)
         : r.target.some((x) => x == null) ? -1 : [0, 1, 2, 3].reduce((a, w) => (r.target[w] - end[w] > r.target[a] - end[a] ? w : a), 0);
-      // a "push" lap: within 1.5% of the best lap of the recording
       const pushes = timed.filter((x) => best && x.time <= best * 1.015);
       r.firstPush = pushes.length ? r.laps.indexOf(pushes[0]) : null;
       r.coldTimed = timed.filter((x) => r.laps.indexOf(x) < (r.warmAt == null ? Infinity : r.warmAt));
@@ -225,7 +180,6 @@
     return all;
   }
 
-  /* Share of the analysed laps each tyre spent below, inside and above the window (window mode). */
   function shares(grids, win) {
     return [0, 1, 2, 3].map((w) => {
       let lo = 0, hi = 0, k = 0, sum = 0;
@@ -237,12 +191,10 @@
     });
   }
 
-  /* The warm-up routine, built from what the runs showed. */
   function routine(info, session) {
     const { mode, win, runs: rs } = info;
     const steps = [];
     const known = rs.filter((r) => r.warmAt != null);
-    // the lap of a run (1 = the first, usually the out lap) on which all four were in
     const lapsIn = known.length ? Math.round(U.median(known.map((r) => r.warmAt))) + 1 : null;
     const lagging = known.length ? U.median(known.map((r) => r.lastWheel)) : (rs.length && rs[0].lastWheel >= 0 ? rs[0].lastWheel : null);
     const lagAxle = lagging == null ? null : lagging < 2 ? 'front' : 'rear';
@@ -260,7 +212,6 @@
     return { steps, lapsIn, lagAxle };
   }
 
-  /* Everything for one session. `grids` are the analysed laps (handling.analyse picks them). */
   function analyse(session, lapIdxs) {
     const mode = modeOf(session);
     if (!mode) return null;
@@ -275,7 +226,6 @@
       info.avg = info.shares ? info.shares.map((x) => (x ? x.avg : NaN)) : null;
     } else {
       const withRead = info.runs.filter((r) => r.reading);
-      // the reading for the run holding most of the analysed laps, else the latest one
       const holds = (r) => r.laps.filter((x) => info.laps.includes(x.idx)).length;
       const pick = withRead.slice().sort((a, b) => holds(b) - holds(a) || withRead.indexOf(b) - withRead.indexOf(a))[0];
       info.reading = pick ? pick.reading : null;
@@ -287,7 +237,6 @@
     return info;
   }
 
-  /* Findings for the setup advice: an axle whose two tyres both sit outside the window. */
   function findings(info) {
     if (!info || !info.avg) return [];
     const out = [], src = info.mode === 'window' ? 'Average tyre temperature over laps ' + info.lapNums.join(', ') : 'Carcass readings iRacing took in the pits after lap ' + info.reading.afterLap;

@@ -1,5 +1,3 @@
-/* Writes an iRacing-format .ibt file in memory from a simulated run, so the
-   reader is tested against the real byte layout rather than a mock. */
 const { G } = require('./sim.js');
 
 const SETUP_YAML = `CarSetup:
@@ -107,8 +105,6 @@ function makeIbt(run, extra) {
     ['OnPitRoad', 1, '', () => 0],
     ['FuelLevel', 4, 'l', (j) => 60 - run.t[j] * 0.01],
   ];
-  // The car's own velocities and yaw rate, as iRacing logs them (only when the run was simulated with them).
-  // Extra channels a test wants in the file, as [name, type, unit, (j) => value].
   if (extra && extra.cols) for (const c of extra.cols) { const k = cols.findIndex((x) => x[0] === c[0]); if (k >= 0) cols[k] = c; else cols.push(c); }
   if (run.slip) cols.push(['YawRate', 4, 'rad/s', (j) => run.yawRate[j]], ['VelocityX', 4, 'm/s', (j) => run.velX[j]], ['VelocityY', 4, 'm/s', (j) => run.velY[j]]);
   const size = { 1: 1, 2: 4, 4: 4, 5: 8 };
@@ -138,8 +134,6 @@ function makeIbt(run, extra) {
 
 module.exports = { makeIbt, SETUP_YAML };
 
-/* Run directly to write a simulated recording to disk for trying the app:
-     node tests/helpers/make-ibt.js sample.ibt [understeer 0..1] [setup name] */
 if (require.main === module) {
   const { drive } = require('./sim.js');
   const out = process.argv[2] || 'sample.ibt', us = parseFloat(process.argv[3] || '0.5'), name = process.argv[4] || 'sample_setup.sto';

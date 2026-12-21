@@ -1,4 +1,3 @@
-/* Regression tests for what an independent check of the telemetry reading found (see CLAUDE.md, routing record). */
 const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 const sim = require('./helpers/sim.js');
@@ -40,7 +39,6 @@ test('readings and look-alike settings are not treated as the setting the advice
   assert.deepStrictEqual(labels('fuel'), ['Fuel level']);
   assert.deepStrictEqual(labels('brakeBias'), ['Brake pressure bias']);
   assert.deepStrictEqual(labels('brakeMigration'), ['Brake bias migration', 'Brake bias target']);
-  // a coast/drive pair of ramp angles is two settings in one and a lower angle locks more: not advised on
   assert.deepStrictEqual(labels('diffCoast'), []);
   assert.deepStrictEqual(labels('diffRamps'), ['Coast drive ramp angles']);
   assert.deepStrictEqual(labels('reading').length, 3);
@@ -48,11 +46,9 @@ test('readings and look-alike settings are not treated as the setting the advice
 
 test('a reset to the pits is a reset, not two trips across the start/finish line', async () => {
   const run = sim.drive({ laps: 5, grips: [1, 1, 1, 1, 1] });
-  // Part-way round the third timed lap the car is reset: for one sample the lap number reads 0 and the lap distance 0,
-  // then the lap number comes back and the car sits 60 m past the line (as iRacing records it).
   const lapOf = run.lap[Math.floor(run.n * 0.55)];
   let j0 = -1; for (let j = 0; j < run.n; j++) if (run.lap[j] === lapOf && run.dist[j] > 0.35 * run.length) { j0 = j; break; }
-  const hold = Math.round(run.hz * 3); // three seconds standing in the pit box
+  const hold = Math.round(run.hz * 3);
   const lap = ['Lap', 2, '', (j) => (j === j0 ? 0 : run.lap[j])];
   const dist = ['LapDist', 4, 'm', (j) => (j === j0 ? 0 : j > j0 && j <= j0 + hold ? 60 : run.dist[j])];
   const pct = ['LapDistPct', 4, '%', (j) => (j === j0 ? 0 : j > j0 && j <= j0 + hold ? 60 / run.length : run.dist[j] / run.length)];
@@ -64,6 +60,5 @@ test('a reset to the pits is a reset, not two trips across the start/finish line
   assert.ok(s.breaks.some((b) => Math.abs(b - j0) <= 1), 'the reset is recorded: ' + JSON.stringify(s.breaks) + ' near ' + j0);
   const hit = s.laps.find((l) => l.num === lapOf);
   assert.ok(!hit.valid, 'the lap with the reset in it does not count');
-  // the laps either side are untouched
   for (const l of s.laps) if (l.num !== lapOf) { const p = plain.laps.find((x) => x.num === l.num); assert.ok(Math.abs((l.time || 0) - (p.time || 0)) < 0.01 && l.valid === p.valid, 'lap ' + l.num); }
 });

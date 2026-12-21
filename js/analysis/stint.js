@@ -1,22 +1,3 @@
-/* Fuel and tyre wear: how the car changes over a run, and which laps the setup advice is for.
-
-   What the recordings hold (checked on real files):
-     fuel       both sims, every sample.
-     tyre wear  Le Mans Ultimate: every sample, per tyre (share of tread left).
-                iRacing: only when the car stops in the pits or is reset, so it gives wear per run,
-                not per lap.
-
-   Within one run fuel burns off while the tyres wear, so the two always change together. One
-   recording cannot say how much of a change comes from each; it can say how the car differs
-   between the start of the run (full tank, fresher tyres) and the end (light tank, older tyres),
-   and which axle's tyres wear faster. The comparison below is that, and says so. Where runs start
-   on different fuel loads or tyre ages, the two groups are labelled by what actually differs.
-
-   The goal decides which laps the setup advice is drawn from:
-     race        clean laps across the whole run, and a change must not make either end of the run
-                 worse (the advisor's side-effect check is given both).
-     qualifying  the fastest laps, as before. Problems that only show on a full tank are marked and
-                 ranked down. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -29,9 +10,6 @@
   const cap = (t) => String(t).replace(/^./, (x) => x.toUpperCase());
   const pct = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100)) + '%';
 
-  /* The samples at which fresh tyres went on: the tread left goes up. LMU shows it in the live
-     channel; iRacing in the readings it takes in the pits. Returns null when the recording cannot
-     tell (no wear data, or iRacing with no reading after the first). */
   function tyreChanges(session) {
     const ch = session.ch, out = [];
     if (ch.tyreWear) {
@@ -47,10 +25,6 @@
     return out;
   }
 
-  /* Every complete lap with its fuel and tyre state. A run starts when the car leaves the pits,
-     is reset, or the fuel goes up. `age` is how many laps the tyres have done: it restarts when
-     fresh tyres go on, which a pass through the pit lane does not always mean. Where the recording
-     cannot tell when tyres were changed, each run is taken to start on fresh ones. */
   function conditions(session) {
     const ch = session.ch, hz = session.hz || 60;
     if (!ch.fuel) return [];
@@ -59,7 +33,6 @@
     for (const l of session.laps) {
       const f0 = ch.fuel[l.i0], f1 = ch.fuel[Math.max(l.i0, l.i1 - 1)];
       const startsInPit = ch.onPit && ch.onPit[Math.min(l.i1 - 1, l.i0 + hz)] > 0.5;
-      // a reset counts for the lap it lands in (or the next, when it comes more than 2 s in), once
       const reset = prev && session.breaks && session.breaks.some((b) => b > prev.i0 + 2 * hz && b <= l.i0 + 2 * hz);
       const refuel = prev && f0 > prev.fuel1 + 0.5;
       const newRun = !prev || startsInPit || reset || refuel || prev.pit;
@@ -75,22 +48,17 @@
     return out.filter((r) => r.complete);
   }
 
-  /* Tyre wear per lap, per tyre, in percentage points of tread. LMU: from the live channel over
-     the clean laps. iRacing: from the pit readings either side of a run. */
   function wearRates(session, conds) {
     const ch = session.ch;
     if (ch.tyreWear) {
       const clean = conds.filter((c) => c.valid && !c.pit && c.wear);
       if (clean.length < 2) return null;
-      const scale = ch.tyreWear[0][0] > 1.5 ? 1 : 100; // LMU gives percent; guard for a 0–1 scale
-      // The middle lap's wear, each lap measured from its own start to its own end, so a lap that does
-      // not count or a tyre change between two clean laps cannot stretch the figure.
+      const scale = ch.tyreWear[0][0] > 1.5 ? 1 : 100;
       const per = [0, 1, 2, 3].map((w) => U.median(clean.map((c) => { const l = session.laps[c.idx]; return (ch.tyreWear[w][l.i0] - ch.tyreWear[w][Math.max(l.i0, l.i1 - 1)]) * scale; })));
       return { per, laps: clean.length, source: 'live' };
     }
     const rd = session.wearReadings || [];
     if (rd.length < 2) return null;
-    // the longest stretch of driving between two readings
     let best = null;
     for (let k = 1; k < rd.length; k++) {
       const a = rd[k - 1], b = rd[k];
@@ -101,17 +69,14 @@
     return best;
   }
 
-  /* The clean laps of the session: timed, not in the pit lane, within 3% of the best. */
   function cleanLaps(session, conds) {
     let c = conds.filter((x) => x.valid && !x.pit && x.time);
     if (!c.length) return [];
-    // Laps in a tow or following are left out when at least three others remain (traffic.js); the best is then the best of those kept.
     if (STA.traffic) { const keep = new Set(STA.traffic.prefer(c.map((x) => session.laps[x.idx])).laps.map((l) => l.idx)); c = c.filter((x) => keep.has(x.idx)); }
     const best = Math.min(...c.map((x) => x.time));
     return c.filter((x) => x.time <= best * 1.03);
   }
 
-  /* Up to `max` laps spread evenly through the list, so a long run is covered from start to end. */
   function spread(list, max) {
     if (list.length <= max) return list.slice();
     if (max < 2) return max === 1 ? [list[0]] : [];
@@ -120,14 +85,12 @@
     return Array.from(new Set(out));
   }
 
-  /* Start of the run against the end of it. Returns null when the recording cannot show it. */
   function compare(session) {
     const conds = conditions(session);
     const clean = cleanLaps(session, conds);
     const fuels = clean.map((c) => c.fuel0);
     const out = { conds, clean, wear: wearRates(session, conds), fuelPerLap: clean.length ? U.median(clean.map((c) => c.used)) : null, enough: false };
     const setFuel = session.setup ? (STA.setup.byRole(session.setup, 'fuel')[0] || null) : null;
-    // litres only: "4.0 gal" must not be read as 4 litres
     if (setFuel && /(^|[\d\s])(l|litres?|liters?)$/i.test(String(setFuel.raw || '').trim()) && out.fuelPerLap > 0) out.setupFuel = { litres: setFuel.num, laps: setFuel.num / out.fuelPerLap };
     if (clean.length < 6) { out.why = 'This recording has ' + clean.length + (clean.length === 1 ? ' clean lap' : ' clean laps') + '; comparing the start of a run with the end needs at least six clean laps. Drive a longer run, then load it.'; return out; }
     const hi = Math.max(...fuels), lo = Math.min(...fuels);
@@ -140,7 +103,6 @@
     out.groups = [start, end].map((g) => ({ laps: g.map((c) => c.idx), nums: g.map((c) => c.num).sort((a, b) => a - b), fuel: mean(g, (c) => c.fuel0), age: mean(g, (c) => c.age), time: mean(g, (c) => c.time),
       wear: g[0].wear ? [0, 1, 2, 3].map((w) => mean(g, (c) => c.wear[w])) : null }));
     const [S, E] = out.groups;
-    // Did the tyres age between the two groups too? Then both changed together.
     out.together = E.age - S.age >= 2;
     out.labels = out.together ? ['Start of the run', 'End of the run'] : ['Full tank', 'Light tank'];
     out.what = out.together ? 'fuel burning off and tyres wearing together' : 'fuel load (the tyres are about the same age in both)';
@@ -158,13 +120,11 @@
       const sS = anS.balance.slide, sE = anE.balance.slide;
       if (sS && sE) out.slides = PH.map((ph) => ({ ph, from: sS.by[ph], to: sE.by[ph] })).filter((x) => x.from != null && x.to != null && Math.abs(x.to - x.from) >= 0.03 && Math.max(x.to, x.from) >= 1.5 * Math.max(0.01, Math.min(x.to, x.from)));
     }
-    // the height the car is under for 0.5% of the lap in each group, not the single lowest sample
     if (anS.ride && anE.ride) out.ride = { front: [anS.ride.frontLowMm, anE.ride.frontLowMm], rear: [anS.ride.rearLowMm, anE.ride.rearLowMm] };
     out.text = describe(out);
     return out;
   }
 
-  /* Plain sentences for each change, and what it suggests doing about it. */
   function describe(c) {
     const lines = [], [L0, L1] = c.labels, both = c.together;
     const fr = c.wear ? { front: (c.wear.per[0] + c.wear.per[1]) / 2, rear: (c.wear.per[2] + c.wear.per[3]) / 2 } : null;
@@ -193,25 +153,19 @@
     return lines;
   }
 
-  /* Race when the recording holds a proper run (eight clean laps and a quarter of the fuel used), else qualifying. */
   function goalDefault(c) { return c && c.enough && c.clean.length >= 8 ? 'race' : 'qualifying'; }
 
-  /* The laps the advice is drawn from for a goal. */
   function lapsFor(session, c, goal) {
     if (goal === 'race' && c && c.enough) return spread(c.clean.slice().sort((a, b) => a.num - b.num), 12).map((x) => x.idx);
-    return null; // handling.analyse picks the fastest laps
+    return null;
   }
 
-  /* Mark each finding with where in the run it shows, add the ones that only show at one end, and
-     give the advisor both ends of the run to check side effects against (race). */
   function apply(an, c, goal) {
     an.goal = goal;
     if (!c || !c.enough) return an;
     const [S, E] = c.an, [L0, L1] = c.labels;
     const has = (x, id) => x.findings.some((f) => f.id === id);
     const tracked = (f) => f.kind === 'understeer' || f.kind === 'oversteer' || f.kind === 'bottoming' || f.kind === 'wheelspin' || f.kind === 'traction';
-    /* A finding is tied to one end of the run only when what it measures really differs between the
-       ends. Crossing its threshold at one end by a hair (0.42% of the lap against 0.40%) is not that. */
     const differ = (f) => {
       if (f.kind === 'bottoming') {
         const k = f.axle + 'LowShare', a = S.ride ? S.ride[k] : null, b = E.ride ? E.ride[k] : null;
@@ -233,7 +187,6 @@
     for (const f of an.findings) {
       if (!tracked(f)) continue;
       const a = has(S, f.id), b = has(E, f.id);
-      // 'mixed': it shows over these laps taken together, but at neither end on its own
       f.when = a && b ? 'both' : !a && !b ? 'mixed' : !differ(f) ? 'both' : a ? 'start' : 'end';
     }
     for (const [src, when] of [[S, 'start'], [E, 'end']]) {

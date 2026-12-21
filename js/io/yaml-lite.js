@@ -1,6 +1,3 @@
-/* Minimal YAML reader for the session-info block iRacing embeds in .ibt files.
-   That block only uses nested maps, lists of maps and plain scalars, so this is
-   deliberately not a general YAML parser. All scalars are returned as strings. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -48,7 +45,6 @@
       while (i < lines.length) {
         const L = lines[i];
         if (L.indent !== indent || !L.text.startsWith('- ')) break;
-        // Treat "- Key: v" as the first entry of a map indented two columns further.
         lines[i] = { indent: indent + 2, text: L.text.slice(2).trim() };
         arr.push(parseMap(indent + 2));
       }

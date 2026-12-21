@@ -1,9 +1,3 @@
-/* Opens a Le Mans Ultimate .duckdb recording in the browser with duckdb-wasm
-   and exposes the two calls STA.lmu needs: rows(sql) and cols(sql).
-
-   The small client library is bundled in vendor/duckdb. The engine (WebAssembly
-   + worker) is loaded from vendor/duckdb when the app is served over http and
-   the files are there, otherwise from the jsDelivr CDN. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -29,7 +23,7 @@
         const local = new URL('vendor/duckdb/', location.href).href;
         const r = await fetch(local + 'duckdb-browser-eh.worker.js', { method: 'HEAD' });
         if (r.ok) return local;
-      } catch (e) { /* use the CDN */ }
+      } catch (e) { }
     }
     return CDN;
   }
@@ -43,7 +37,6 @@
         mvp: { mainModule: base + 'duckdb-mvp.wasm', mainWorker: base + 'duckdb-browser-mvp.worker.js' },
         eh: { mainModule: base + 'duckdb-eh.wasm', mainWorker: base + 'duckdb-browser-eh.worker.js' },
       });
-      // A worker script from another origin has to be started through a same-origin blob.
       const url = URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(bundle.mainWorker) + ');'], { type: 'text/javascript' }));
       let db;
       try {
@@ -61,7 +54,6 @@
     return dbPromise;
   }
 
-  /* Open one recording. Returns { rows, cols, close }. */
   async function open(file) {
     const { duckdb, db, conn } = await engine();
     const alias = 'rec' + (++attachSeq), name = alias + '.duckdb';
@@ -84,7 +76,7 @@
         return out;
       },
       close: async () => {
-        try { await conn.query('USE memory'); await conn.query('DETACH ' + alias); await db.dropFile(name); } catch (e) { /* nothing to clean up */ }
+        try { await conn.query('USE memory'); await conn.query('DETACH ' + alias); await db.dropFile(name); } catch (e) { }
       },
     };
   }

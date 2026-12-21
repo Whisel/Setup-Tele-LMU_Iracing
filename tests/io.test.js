@@ -60,7 +60,6 @@ test('lap grid: one point per metre, elapsed time ends at the lap time, laps lin
   assert.ok(Math.abs(g1.t[0]) < 0.02);
   const d = STA.session.deltaTime(g1, g2);
   assert.ok(Math.abs(d[d.length - 1] - (l2.time - l1.time)) < 0.02, 'time difference at the line equals the lap time difference');
-  // the same place on track is at the same grid index on both laps
   const i = Math.round(g1.n / 3);
   assert.ok(Math.hypot(g1.x[i] - g2.x[i], g1.y[i] - g2.y[i]) < 1.5);
 });
@@ -70,7 +69,6 @@ test('corner detection finds the four right-handers and classes them by speed', 
   const s = STA.session.fromIbt(await STA.ibt.read(makeIbt(run), { want: STA.session.IBT_WANT }), { name: 'run.ibt' });
   assert.strictEqual(s.corners.length, 4);
   assert.ok(s.corners.every((c) => c.dir === 'R'));
-  // limit speed for radii 40, 120, 60 and 250 m at 1.9 g is about 98, 170, 120 and 245 km/h
   assert.deepStrictEqual(s.corners.map((c) => c.band), ['low', 'high', 'medium', 'high']);
   const st = STA.session.cornerStats(STA.session.lapGrid(s, s.bestLap), s.corners[0], null);
   assert.ok(st.brakeAt != null && st.brakeAt < s.corners[0].dApex, 'brake point comes before the apex');
@@ -88,7 +86,6 @@ test('LMU session: channels on different rates line up, G channels are un-swappe
   assert.ok(Math.abs(s.trackLen - run.length) < 2);
   assert.ok((s.notes || []).some((n) => /labelled the other way round/.test(n)));
   const g = STA.session.lapGrid(s, s.bestLap);
-  // all four corners are right-handers: lateral G and steering must both be negative there, braking negative
   const c = s.corners[0];
   assert.ok(g.latG[c.apex] < -1 && g.steer[c.apex] < 0, 'right turn reads as negative lateral G and steering');
   let minLong = 0; for (let i = 0; i < g.n; i++) if (g.longG[i] < minLong) minLong = g.longG[i];
@@ -111,8 +108,6 @@ test('LMU reader rejects a database that is not a telemetry recording', async ()
   await assert.rejects(STA.lmu.read(db), /does not look like a Le Mans Ultimate/);
 });
 
-/* ---------- runs saved by the LMU lap recorder (.lmulaps) ---------- */
-
 const { makeLmuLaps } = require('./helpers/make-lmulaps.js');
 const SETUP_JSON = { VM_REAR_WING: { available: true, value: 5, stringValue: 'P5', minValue: 0, maxValue: 11 }, VM_FRONT_ANTISWAY: { available: true, value: 3, stringValue: 'P3', minValue: 0, maxValue: 9 } };
 
@@ -129,7 +124,6 @@ test('a run from the LMU lap recorder reads like the game\'s own recording, with
   assert.ok(s.ch.x && s.ch.y && s.ch.velX && s.ch.velY && s.ch.yawRate, 'position and the car\'s own velocities are carried');
   assert.ok(s.corners.length >= 3, 'corners: ' + s.corners.length);
   assert.ok(s.setup && s.setup.params.some((p) => p.role === 'rearWing'), 'the setup the game reported is read');
-  // the car's own velocities make the measured oversteer reading available for LMU too
   const an = STA.handling.analyse(s);
   assert.ok(an.balance && an.balance.slide, an.notes.join(' / '));
   assert.deepStrictEqual(an.findings.filter((f) => f.kind === 'oversteer'), []);
@@ -145,16 +139,13 @@ test('a damaged or foreign .lmulaps file is refused with a plain message, and a 
   await assert.rejects(STA.lmuLive.read(bad), /bad header length/);
   const raw = await STA.lmuLive.read(file);
   assert.match(raw.warnings.join(' '), /saved without the setup \(the game did not answer when the recorder asked\), so the Setup advice tab is hidden/);
-  // the recorder's own reason is passed on
   const why = await STA.lmuLive.read(makeLmuLaps(run, { setupNote: 'the web service of the game (port 6397) did not answer (Timeout)' }));
   assert.match(why.warnings.join(' '), /without the setup \(the web service of the game \(port 6397\) did not answer \(Timeout\)\)/);
-  // a reply that is not JSON, or holds no setup values, costs the setup but not the run
   for (const [bad, reason] of [['{"VM_A": oops', /reply could not be read/], ['{"error":"no vehicle"}', /held no setup values/]]) {
     const r = await STA.lmuLive.read(makeLmuLaps(run, { setup: bad }));
     assert.match(r.warnings.join(' '), reason);
     assert.ok(STA.session.fromLmu(r, { name: 'x.lmulaps' }).laps.length >= 1);
   }
-  // the same values wrapped as the setup-overview page gives them
   const wrapped = STA.session.fromLmu(await STA.lmuLive.read(makeLmuLaps(run, { setup: { carSetup: { garageValues: SETUP_JSON } } })), { name: 'x.lmulaps' });
   assert.ok(wrapped.setup && wrapped.setup.params.some((p) => p.role === 'rearWing'));
   assert.strictEqual(STA.session.fromLmu(raw, { name: 'x.lmulaps' }).setup, null);

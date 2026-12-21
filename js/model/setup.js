@@ -1,19 +1,7 @@
-/* Car setups from both sims in one shape, so they can be listed, compared and
-   reasoned about with the same code.
-
-   Setup = { id, sim, car, carClass, track, name, source, createdAt, params[], fingerprint }
-   Param = { id, section, label, raw, num, unit, index, min, max,
-             adjustable, derived, role, axle, side }
-
-   `raw` is the text the sim shows. `index` is the click/step number LMU stores.
-   `role` is a sim-independent meaning ("rearWing", "arb", "camber" ...) that the
-   advisor uses to find the right knob on whatever car is loaded. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
   const U = STA.util;
-
-  /* ---------- shared helpers ---------- */
 
   function splitCamel(s) {
     return String(s).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').trim();
@@ -32,21 +20,13 @@
 
   const NOT_ADJ = /^(n\/a|non-adjustable|fixed|detached|standard|none|available|rwd|fwd|awd)?$/i;
 
-  /* Role detection works on a lower-cased "id label" string. Order matters:
-     earlier, more specific patterns win. */
   const ROLE_RULES = [
     ['derived', /lasthotpressure|lasttemps|treadremaining|cornerweight|aerocalculator|atspeed|aerobalance|downforcetodrag|crossweight|weightdist|totalbrakebias|updatecount/],
     ['tyreCompound', /compound/],
-    // Readings the garage shows next to a setting (how far a spring is compressed) and settings that share a
-    // word with an advised one but are not it. They get a role of their own so the advice never points at them.
     ['reading', /springdefl|bardefl|deflection|\bdefl\b/],
     ['fuelWarning', /fuellowwarning|lowfuelwarning/],
     ['damperShape', /dampslope|compslope|rbdslope/],
-    // A spring gap (how far the car moves before the spring or bump rubber is reached) and a torsion-bar preload
-    // (in turns) set ride height and when a spring comes in, not how stiff it is.
-    // A pushrod offset or length is how the ride height is set on a pushrod car: the ride height shown is the result.
     ['perch', /springperch|perchoffset|torsionbarturns|torsionbarpreload|springgap|pushrod/],
-    // A coast/drive pair of ramp angles ("50/75"): two settings in one, and a lower angle locks more.
     ['diffRamps', /coastdriveramp|driverampangles|rampangles/],
     ['brakeMigration', /brakemigration|brakebiasmigration|brakebiastarget|dynamicramping/],
     ['brakeBias', /brakepressurebias|brakebias|basebrakebias|brakebalance|brake balance|rearbrakesetting|frontbrakebias/],
@@ -62,14 +42,12 @@
     ['spring', /springrate|springsetting|torsionbar|rollrate|\bspring\b/],
     ['rideHeight', /rideheight|ride height/],
     ['arb', /\barb|antiroll|antisway|swaybar|anti roll|farb|rarb/],
-    // Wings, flaps and their add-ons: which end of the car and which part is worked out in aeroRole().
     ['aero', /wing|flap|mainplane|gurney|wicker|diveplane|splitter|canard|noseheight|fwsetting|rwsetting/],
     ['aeroTrim', /downforcetrim|aeropackage|aerosetting/],
     ['slowBump', /lscomp|lowspeedcomp|slowbump|ls comp|lsbump/],
     ['fastBump', /hscomp|highspeedcomp|fastbump|hs comp|hsbump/],
     ['slowRebound', /lsrbd|lsreb|lowspeedreb|slowrebound|ls rbd|ls reb/],
     ['fastRebound', /hsrbd|hsreb|highspeedreb|fastrebound|hs rbd|hs reb/],
-    // Cars with a single bump and a single rebound adjuster: treated as the slow-speed ones.
     ['slowBump', /bumpstiffness|compdamping|compression|\bbump\b/],
     ['slowRebound', /reboundstiffness|rbddamping|rebound/],
     ['diffPreload', /preload/],
@@ -84,12 +62,6 @@
     ['wedge', /wedge|trackbar/],
   ];
 
-  /* A wing, flap or add-on -> its role. The end of the car comes from the item's own name
-     ("FrontFlapAngle", "RWSetting") or, failing that, from its section ("Front aero / Flap
-     angle", as on the Super Formula SF23). A bare "Wing angle" is the rear wing.
-       frontAero / rearWing          the main element: the one the advice moves
-       frontAeroPart / rearAeroPart  gurneys, wickers, beam wings and flap types: read and
-                                     compared, but not moved by the advice */
   function aeroRole(p) {
     const parts = p.id.toLowerCase().split('/'), leaf = parts[parts.length - 1] + ' ' + String(p.label).toLowerCase(), section = parts.slice(0, -1).join('/');
     const end = (s) => { const f = /front|fwsetting|\bfw\b|diveplane|splitter|canard|nose/.test(s), r = /rear|rwsetting|\brw\b|beam/.test(s); return f && !r ? 'front' : r && !f ? 'rear' : null; };
@@ -108,7 +80,6 @@
       }
     }
     const path = p.id.toLowerCase();
-    // Axle and side come from the last path part that mentions them.
     const parts = path.split('/').reverse();
     for (const part of parts) {
       if (!p.axle) {
@@ -121,7 +92,6 @@
         else if (/right|_fr$|_rr$|\brf|\brr/.test(part)) p.side = 'R';
       }
     }
-    // One setting for the whole car, wherever the garage happens to list it (the FF1600's gear stack sits under "Rear").
     if (p.role === 'brakeBias' || p.role === 'brakeMigration' || p.role === 'gear' || p.role === 'finalDrive') p.axle = null;
     if (p.role === 'arb' && !p.axle) p.axle = /farb|f arb/.test(key) ? 'front' : /rarb|r arb/.test(key) ? 'rear' : null;
     if (p.role === 'rearWing' || p.role === 'rearAeroPart') p.axle = 'rear';
@@ -138,8 +108,6 @@
   }
 
   const norm = (v) => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
-
-  /* ---------- iRacing: the CarSetup tree from the .ibt session info ---------- */
 
   function fromIracing(carSetup, meta) {
     const params = [];
@@ -161,13 +129,6 @@
     return finish(Object.assign({ sim: 'iracing', source: 'telemetry', params, createdAt: Date.now() }, meta));
   }
 
-  /* ---------- LMU ---------- */
-
-  /* Correspondence between the keys in a saved .svm setup file and the keys in
-     the CarSetup JSON that LMU's own telemetry recording stores. These are the
-     game's own identifiers; the pairing was cross-checked against the key table
-     in the open LMU-LoadTelemetry project (which credits LMU Telemetry Lab) and
-     against a real recording. */
   const LMU_VEHICLE = {
     GENERAL: { WedgeSetting: 'VM_WEIGHT_WEDGE', FuelSetting: 'VM_FUEL_LEVEL', FuelCapacitySetting: 'VM_FUEL_CAPACITY',
       VirtualEnergySetting: 'VM_VIRTUAL_ENERGY', NumPitstopsSetting: 'VM_NUM_PITSTOPS' },
@@ -212,7 +173,6 @@
     ABSSetting: 'ABS', TractionControlMapSetting: 'TC map', TCPowerCutMapSetting: 'TC power cut', TCSlipAngleMapSetting: 'TC slip angle',
     AntilockBrakeSystemMapSetting: 'ABS map', PackerSetting: 'Packers', SpringRubberSetting: 'Bump rubber' };
 
-  // Reverse lookup: JSON key -> [section, svmKey]
   const LMU_JSON_TO_SVM = {};
   for (const sec of Object.keys(LMU_VEHICLE)) for (const k of Object.keys(LMU_VEHICLE[sec])) LMU_JSON_TO_SVM[LMU_VEHICLE[sec][k]] = [sec, k];
   for (const sec of Object.keys(LMU_CORNERS)) for (const k of Object.keys(LMU_WHEEL)) LMU_JSON_TO_SVM['WM_' + LMU_WHEEL[k] + '-W_' + LMU_CORNERS[sec]] = [sec, k];
@@ -235,7 +195,6 @@
       .sort((a, b) => (a.s - b.s) || (a.i - b.i)).map((x) => x.p);
   }
 
-  /* CarSetup JSON from the `metadata` table of an LMU .duckdb recording. */
   function fromLmuJson(json, meta) {
     const data = typeof json === 'string' ? JSON.parse(json) : json;
     const params = [], secOf = new Map();
@@ -247,7 +206,6 @@
       const wm = !map && /^WM_(.+)-W_(FL|FR|RL|RR)$/.exec(key);
       if (wm) { section = Object.keys(LMU_CORNERS).find((k) => LMU_CORNERS[k] === wm[2]); svmKey = wm[1] + 'Setting'; }
       const raw = e.stringValue == null ? String(e.value) : String(e.stringValue).trim();
-      // maxValue is the number of choices, so one choice means "cannot be changed".
       const adjustable = (e.maxValue - e.minValue) > 1 && !NOT_ADJ.test(raw);
       if (!map && !adjustable) continue;
       const p = lmuParam(section, svmKey, raw, e.value, e.minValue, e.maxValue == null ? null : e.maxValue - 1, adjustable);
@@ -256,7 +214,6 @@
     return finish(Object.assign({ sim: 'lmu', source: 'telemetry', params: orderLmu(params, secOf), createdAt: Date.now() }, meta));
   }
 
-  /* A saved LMU setup file (.svm): INI-like, `Key=index//display text`. */
   function fromSvm(text, meta) {
     const params = [], secOf = new Map();
     let section = 'GENERAL', vehicleClass = '';
@@ -286,9 +243,6 @@
     return finish(m);
   }
 
-  /* ---------- queries ---------- */
-
-  /* Parameters playing a role, optionally on one axle. Only ones the car lets you change. */
   function byRole(setup, role, axle) {
     if (!setup) return [];
     return setup.params.filter((p) => p.role === role && p.adjustable && !p.derived && (!axle || p.axle === axle || (!p.axle && axle === 'any')));
@@ -300,7 +254,6 @@
     return vals.join(' / ');
   }
 
-  /* Row-by-row comparison of two setups. */
   function diff(a, b) {
     const rows = [], seen = new Set();
     const bMap = new Map((b ? b.params : []).map((p) => [p.id, p]));
@@ -322,7 +275,6 @@
     return rows;
   }
 
-  /* Copy a setup so changes can be written onto it. */
   function clone(setup, meta) {
     const c = JSON.parse(JSON.stringify(setup));
     delete c.id; delete c.fingerprint;
@@ -331,14 +283,7 @@
     return c;
   }
 
-  /* Write a proposed change onto a parameter of a cloned setup.
-     change = { steps, delta, text }.
-       steps: move the LMU step index (only when the index range is known)
-       delta: add to the numeric value, keeping the unit
-       text : always kept as the human instruction */
   function applyChange(p, change) {
-    // `was` / `wasIndex` remember the value before any proposed change, so a second
-    // change to the same setting is still described relative to the original.
     const before = p.was != null ? p.was : p.raw;
     let moved = null;
     if (change.steps && p.index != null) {
@@ -352,7 +297,6 @@
       p.wasIndex = from; p.index = idx; p.num = null;
       p.raw = total === 0 ? before : Math.abs(total) + (Math.abs(total) === 1 ? ' step ' : ' steps ') + (total > 0 ? 'up' : 'down') + ' from ' + before;
     } else if ((U.isNum(change.delta) || U.isNum(change.to)) && U.isNum(p.num)) {
-      // 'to' sets a value outright (used to bring a setting back inside the car's limits).
       let v = U.isNum(change.to) ? change.to : p.num + change.delta;
       const up = v > p.num;
       if (up && p.hi != null && p.num <= p.hi) v = Math.min(v, p.hi);
@@ -360,7 +304,7 @@
       if (Math.abs(v - p.num) < 1e-9) return { moved: 0, atLimit: true };
       const dec = (String(p.raw).match(/\.(\d+)/) || [0, ''])[1].length || (Math.abs(v - p.num) % 1 > 1e-9 ? 1 : 0);
       p.raw = (/^\s*\+/.test(before) && v > 0 ? '+' : '') + v.toFixed(dec) + (p.unit ? (p.unit === '%' ? '%' : ' ' + p.unit) : '');
-      p.num = v; p.index = null; // the sim's step number for the new value is not known
+      p.num = v; p.index = null;
     } else {
       p.raw = change.text + ' (from ' + before + ')';
     }
@@ -369,21 +313,15 @@
     return { moved, atLimit: false };
   }
 
-  /* Why a setting cannot move further in a direction ('+' or '-'), or null if it can
-     (or if the app cannot tell). LMU gives a step range. iRacing does not, so there
-     the app relies on what the value itself says: a bar that reads "Disconnected"
-     or a setting already at zero has nowhere lower to go. */
   const FLOOR_WORDS = /disconnect|detach|unhook|removed|not fitted|\bnone\b|\boff\b/i;
   const NEVER_NEGATIVE = { arb: 1, spring: 1, thirdSpring: 1, packers: 1, rearWing: 1, frontAero: 1, slowBump: 1, slowRebound: 1, fastBump: 1,
     fastRebound: 1, diffPreload: 1, diffPower: 1, diffCoast: 1, tc: 1, abs: 1, brakePressure: 1, engineBraking: 1 };
   const bareInteger = (p) => U.isNum(p.num) && !p.unit && /^\s*-?\d+\s*$/.test(String(p.was != null ? p.was : p.raw));
-  /* learned: Map of "paramId|dir" -> { num, raw } limits the driver has reported for this car. */
   function limitReason(p, dir, learned) {
     if (p.index != null && p.min != null && p.max != null) {
       return (dir === '+' ? p.index >= p.max : p.index <= p.min) ? 'already at the end of its range (' + p.raw + ')' : null;
     }
     const raw = String(p.was != null ? p.was : p.raw).trim();
-    // Known range for this car (STA.carLimits writes lo/hi onto the setting, in its own unit).
     if (U.isNum(p.num)) {
       const eps = 1e-6 + Math.abs(p.num) * 1e-4, unit = p.unit ? ' ' + p.unit : '';
       if (dir === '+' && p.hi != null && p.num >= p.hi - eps) return 'cannot go above ' + +p.hi.toFixed(2) + unit + ' on this car, ' + p.hiSrc;
@@ -396,15 +334,11 @@
     }
     if (dir === '-' && FLOOR_WORDS.test(raw)) return 'already ' + raw.toLowerCase();
     if (dir === '-' && NEVER_NEGATIVE[p.role] && U.isNum(p.num) && p.num <= 0 && !/deg|°/i.test(p.unit || '')) return 'already at ' + raw;
-    // A clutch-pack differential's lock on power is set as a count of friction faces, and 2 is the fewest it can run.
     if (dir === '-' && p.role === 'diffPower' && bareInteger(p) && p.num <= 2) return 'already at ' + raw + ', the lowest this setting goes';
     return null;
   }
 
   function refresh(setup) { delete setup.id; delete setup.fingerprint; return finish(setup); }
-  /* A setup stored before the reading rules changed keeps what it was read as. Read from the library it is classified
-     again (roles, axles), and a degree sign stored as "Â°" is put right, so it compares with one read today. Its id
-     stays, so the runs recorded against it still find it. */
   function reclassify(setup) {
     if (!setup || !Array.isArray(setup.params)) return setup;
     for (const p of setup.params) {

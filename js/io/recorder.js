@@ -1,14 +1,3 @@
-/* Client for the iRacing recorder, the small program in recorder/ that switches
-   iRacing's telemetry recording on and off on the driver's PC.
-
-   The app only talks to it when the driver has turned this on, and only on this
-   computer (http://127.0.0.1). It asks for the status every couple of seconds,
-   sends start / stop / mode commands, and notices when a run has been saved so
-   the folder library can pick the new file up at once.
-
-   Status from the recorder:
-     { app: 'sta-recorder', mode: 'auto' | 'manual', connected, onTrack, enabled,
-       recording, finished, lastFinishedAt, recordingSince, simulated } */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -18,13 +7,13 @@
   function load() {
     if (settings) return settings;
     let saved = {};
-    try { saved = JSON.parse(root.localStorage.getItem('sta-recorder') || '{}') || {}; } catch (e) { /* defaults */ }
+    try { saved = JSON.parse(root.localStorage.getItem('sta-recorder') || '{}') || {}; } catch (e) { }
     settings = Object.assign({}, DEFAULTS, saved);
     return settings;
   }
   function save(patch) {
     Object.assign(load(), patch);
-    try { root.localStorage.setItem('sta-recorder', JSON.stringify(settings)); } catch (e) { /* this visit only */ }
+    try { root.localStorage.setItem('sta-recorder', JSON.stringify(settings)); } catch (e) { }
     return settings;
   }
 
@@ -44,12 +33,9 @@
     } finally { if (timer) clearTimeout(timer); }
   }
 
-  /* What a new status means, given the number of saved runs seen so far.
-     -> { baseline, finished }: finished is true when a run has been saved since the last look. */
   function step(baseline, status) {
     const n = status && typeof status.finished === 'number' ? status.finished : null;
     if (n == null) return { baseline, finished: false };
-    // First look, or the recorder was restarted (its count starts again): nothing to announce.
     if (baseline == null || n < baseline) return { baseline: n, finished: false };
     return { baseline: n, finished: n > baseline };
   }
@@ -77,7 +63,6 @@
   function schedule() {
     if (timer) clearTimeout(timer);
     if (!load().on) return;
-    // Ask often while the recorder is there, rarely while it is not.
     timer = setTimeout(async () => { await poll(); schedule(); }, state.reachable ? 2000 : 8000);
   }
 
@@ -87,21 +72,18 @@
     await poll(); emit('change'); schedule();
   }
 
-  /* start | stop | restart | auto | manual. Returns the recorder's answer; throws if it cannot be reached. */
   async function command(cmd) {
     const res = await call('/command', { cmd });
     take(res);
-    // The sim takes a moment to act on a command; look again shortly so the display follows.
     setTimeout(poll, 700);
     return res;
   }
 
-  /* One line for the display. tone: off | missing | waiting | idle | ready | rec */
   function describe(cfg, st) {
     if (!cfg.on) return { tone: 'off', text: 'Recorder link is off' };
     if (!st.reachable) return { tone: 'missing', text: 'Recorder not found on this PC' };
     const s = st.status || {};
-    if (s.sim === 'lmu') { // the Le Mans Ultimate lap recorder: records by itself and saves in the pits
+    if (s.sim === 'lmu') {
       if (!s.connected) return { tone: 'waiting', text: 'Waiting for Le Mans Ultimate' };
       if (s.recording) return { tone: 'rec', text: 'Recording: ' + (s.laps || 0) + (s.laps === 1 ? ' lap' : ' laps') + ' so far, saved when you pit' };
       return { tone: 'ready', text: s.inPits ? 'In the pits: records when you leave' : 'Ready: records when you drive' };

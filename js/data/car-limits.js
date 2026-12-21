@@ -32,10 +32,8 @@
   const GT4_DAMP = (b, r) => 'lsc:a:0:' + b + ',lsr:a:0:' + r;
   const FOUR = (lo, hi) => ['lsc', 'hsc', 'lsr', 'hsr'].map((k) => k + ':a:' + lo + ':' + hi).join(',');
 
-  // Order matters: the first matching pattern wins, so specific names come before general ones.
   const IRACING = [
     ['Super Formula Lights', 'super formula lights|f324|\\bsfl\\b', M + '2024/03/Super-Formula-Lights_Manual_V1.pdf', 'arb:f:1:5', 'rh:f::20'],
-    // The manual gives no ranges. Driver-reported: the only limit is the front flap, and it depends on the rear wing.
     ['Super Formula SF23', 'super formula sf ?23|\\bsf ?23\\b', M + '2024/04/Super-Formula-SF23_V4.pdf', '', '',
       [{ role: 'frontAero', axle: 'front', dir: '+', by: 'rearWing', points: [[18.5, 24]] }]],
     ['FIA F4', '\\bf4\\b', M + '2024/04/FIA-F4-Manual-V3.pdf', 'rh:f:20:,rh:r:30:40,spr:a:88:175,arb:a:1:5,lsc:a:1:10,lsr:a:1:10'],
@@ -105,7 +103,6 @@
     return CARS.find((c) => c.sim === sim && c.re.test(slug)) || null;
   }
 
-  /* Convert a limit value into the unit a setup value is shown in; null if they cannot be compared. */
   function toUnit(v, from, to) {
     const t = String(to || '').toLowerCase().replace(/s$/, '');
     if (from === 'mm' || from === 'in') {
@@ -113,12 +110,10 @@
       return t === 'mm' ? mm : t === 'cm' ? mm / 10 : t === 'm' ? mm / 1000 : t === 'in' || t === '"' ? mm / 25.4 : null;
     }
     if (from === 'N/mm') return t === 'n/mm' ? v : t === 'lb/in' || t === 'lbs/in' ? v * 5.710147 : null;
-    if (from === '') return t === '' || t === 'click' || t === 'deg' || t === '°' ? v : null; // counts, clicks and wing angles
+    if (from === '') return t === '' || t === 'click' || t === 'deg' || t === '°' ? v : null;
     return t === String(from).toLowerCase() ? v : null;
   }
 
-  /* The setting a linked limit depends on, for setting p of this setup: { link, other } or null.
-     A built-in link comes from the car's entry; a point the driver recorded names the other setting itself. */
   function linkOf(setup, p, dir, car) {
     const c = car === undefined ? forCar(setup.sim, setup.car) : car;
     const link = c && c.links.find((L) => L.role === p.role && (!L.axle || L.axle === p.axle) && (!dir || L.dir === dir));
@@ -127,8 +122,6 @@
     return other ? { link, other } : null;
   }
 
-  /* Linked limits -> p.hi / p.lo where known at the other setting's current value, and
-     p.link = { dir, other, at, points, known } so the app can say what it knows and does not. */
   function applyLinks(setup, car, learned) {
     const mine = (learned && learned.points) || [], name = (q) => (q.role === 'rearWing' ? 'rear wing' : q.label.toLowerCase());
     for (const p of setup.params) {
@@ -137,7 +130,6 @@
         const built = linkOf(setup, p, dir, car), own = mine.filter((e) => e.paramId === p.id && e.dir === dir && U.isNum(e.num) && e.when && U.isNum(e.when.num));
         const other = built ? built.other : own.length ? setup.params.find((q) => q.id === own[0].when.paramId && U.isNum(q.num)) : null;
         if (!other) continue;
-        // Recorded points: the driver's own replace a built-in one at the same value.
         const pts = new Map();
         for (const [x, y] of built ? built.link.points : []) pts.set(x, { x, y, src: 'reported by a driver' });
         for (const e of own) if (e.when.paramId === other.id) pts.set(e.when.num, { x: e.when.num, y: e.num, src: 'set by you' });
@@ -156,12 +148,9 @@
     }
   }
 
-  /* Write the known range onto each matching setting of a setup: p.lo / p.hi in the setting's
-     own unit, with p.loSrc / p.hiSrc saying where the limit came from. Safe to call repeatedly. */
   function apply(setup, trackName, learned) {
     if (!setup || !setup.params) return null;
     for (const p of setup.params) { delete p.lo; delete p.hi; delete p.loSrc; delete p.hiSrc; delete p.link; }
-    // Limits the driver entered for this car count the same way as the built-in ones.
     if (learned) for (const p of setup.params) {
       if (!U.isNum(p.num)) continue;
       const lo = learned.get(p.id + '|-'), hi = learned.get(p.id + '|+');
@@ -178,12 +167,9 @@
         if (p.role !== L.role || p.derived || !U.isNum(p.num) || (L.axle && p.axle !== L.axle)) continue;
         const lo = L.min == null ? null : toUnit(L.min, L.unit, p.unit), hi = L.max == null ? null : toUnit(L.max, L.unit, p.unit);
         if (L.min != null && lo == null || L.max != null && hi == null) continue;
-        // A value far outside the range means this line is not about this setting; leave it alone.
-        // (Only for unit-less click ranges: a ride height in mm is always about the ride height.)
         const span = lo != null && hi != null ? hi - lo : Math.max(1, Math.abs(lo != null ? lo : hi) * 0.5);
         if (L.unit === '' && ((lo != null && p.num < lo - 0.6 * span) || (hi != null && p.num > hi + 0.6 * span))) continue;
         const src = L.src === 'driver' ? 'reported by a driver' : L.track ? 'iRacing manual, Nordschleife only' : 'from the iRacing manual';
-        // A limit the driver entered wins over a built-in one, so a wrong entry here can be corrected in the app.
         if (lo != null && p.loSrc !== 'set by you' && (p.lo == null || lo > p.lo)) { p.lo = lo; p.loSrc = src; }
         if (hi != null && p.hiSrc !== 'set by you' && (p.hi == null || hi < p.hi)) { p.hi = hi; p.hiSrc = src; }
       }
@@ -191,7 +177,6 @@
     return car;
   }
 
-  /* Settings whose current value is outside the known range. */
   function violations(setup) {
     const out = [];
     for (const p of (setup && setup.params) || []) {

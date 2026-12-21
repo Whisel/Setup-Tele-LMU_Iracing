@@ -1,26 +1,12 @@
-/* 3D view of one lap: the driven line in space, with a wall standing on it whose height is
-   the pedal. Brake is drawn from the road up (red); throttle is stacked on top of it (green),
-   so a braking peak is a tall red fin before a corner and mid-corner throttle is a green wall
-   that starts at or after the apex.
-
-   Drawn on the same 2D canvas as the other charts, with no 3D library: each point is
-   projected with a perspective camera that orbits a point on the track, and the pieces of
-   wall are painted from the farthest to the nearest.
-
-     STA.view3d  the geometry: camera, projection, fitting the view. No drawing; tested in Node.
-     STA.charts.Track3D  the canvas component. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
   const U = STA.util;
 
-  const NEAR = 1;                         // m in front of the camera; anything closer is not drawn
-  const FOV = (50 * Math.PI) / 180;       // vertical field of view
+  const NEAR = 1;
+  const FOV = (50 * Math.PI) / 180;
   const PITCH_MIN = (4 * Math.PI) / 180, PITCH_MAX = (89.5 * Math.PI) / 180;
 
-  /* ---------- geometry ---------- */
-
-  // Moving average that ignores gaps (NaN) instead of counting them as zero.
   function smoothGaps(a, w) {
     const n = a.length, h = Math.max(0, (w | 0) >> 1), out = new Float64Array(n);
     const sum = new Float64Array(n + 1), cnt = new Float64Array(n + 1);
@@ -33,7 +19,6 @@
     return out;
   }
 
-  /* What the view needs from a lap grid: positions, smoothed height, pedals, and the size of it all. */
   function sceneOf(g) {
     if (!g || !g.x || !g.y) return null;
     const n = g.n, z = g.z ? smoothGaps(g.z, Math.max(1, Math.round(15 / g.step))) : null;
@@ -46,7 +31,6 @@
       sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; m++;
     }
     if (!m) return null;
-    // The direction the track is longest in, so the first view spreads it across the screen.
     const mx = sx / m, my = sy / m, cxx = sxx / m - mx * mx, cyy = syy / m - my * my, cxy = sxy / m - mx * my;
     const axis = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
     const zRange = isFinite(z0) ? z1 - z0 : 0;
@@ -57,8 +41,6 @@
     };
   }
 
-  /* Camera that orbits a target. view = { tx, ty, tz, yaw, pitch, dist }; yaw is the compass
-     direction from the target to the camera, pitch the angle above the ground. */
   function camera(view, W, H) {
     const cp = Math.cos(view.pitch), sp = Math.sin(view.pitch), cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
     const C = [view.tx + view.dist * cp * cy, view.ty + view.dist * cp * sy, view.tz + view.dist * sp];
@@ -68,7 +50,6 @@
     return { C, f, r, u, F: H / 2 / Math.tan(FOV / 2), W, H };
   }
 
-  /* World point -> [screen x, screen y, depth]; false when it is behind or too close to the camera. */
   function project(cam, x, y, z, out) {
     const dx = x - cam.C[0], dy = y - cam.C[1], dz = z - cam.C[2];
     const depth = dx * cam.f[0] + dy * cam.f[1] + dz * cam.f[2];
@@ -79,9 +60,6 @@
     return true;
   }
 
-  /* The first view: looking across the track's long side from 38° up, with the whole lap and its
-     walls filling the screen. Perspective makes the near side bigger, so the distance and the
-     centre are found by trying: measure what is drawn, then move and scale until it fits. */
   function fitView(sc, W, H, exag, wallH) {
     const view = { tx: sc.cx, ty: sc.cy, tz: (sc.zRange * exag) / 2, yaw: sc.axis - Math.PI / 2, pitch: (38 * Math.PI) / 180, dist: Math.max(60, sc.radius * 2.2) };
     const p = [0, 0, 0], top = wallH || 0, every = Math.max(1, Math.round(sc.n / 400));
@@ -100,7 +78,6 @@
       const need = Math.max((x1 - x0) / (W * 0.92), (y1 - y0) / (H * 0.86));
       const offX = (x0 + x1) / 2 - W / 2, offY = (y0 + y1) / 2 - H / 2, k = view.dist / cam.F;
       if (need <= 1 && need > 0.97 && Math.abs(offX) < W * 0.01 && Math.abs(offY) < H * 0.01) break;
-      // move the target so the picture is centred: sideways along the screen, and along the ground for up and down
       const back = (-offY * k) / Math.max(0.35, Math.sin(view.pitch));
       view.tx += offX * k * cam.r[0] + back * Math.cos(view.yaw + Math.PI); view.ty += offX * k * cam.r[1] + back * Math.sin(view.yaw + Math.PI);
       view.dist *= U.clamp(need, 0.75, 1.5);
@@ -108,16 +85,12 @@
     return view;
   }
 
-  // Full pedal = this many metres of wall, before the user's multiplier.
   function wallMetres(sc) { return U.clamp(0.06 * sc.radius, 12, 80); }
 
   STA.view3d = { sceneOf, camera, project, fitView, wallMetres, smoothGaps, NEAR, PITCH_MIN, PITCH_MAX };
 
-  /* ---------- the canvas component ---------- */
-
   const css = (name) => STA.charts.css(name);
 
-  // CSS colour -> [r, g, b], by letting the canvas normalise it.
   function rgbOf(ctx, colour) {
     ctx.fillStyle = '#000'; ctx.fillStyle = colour;
     const s = ctx.fillStyle;
@@ -128,7 +101,6 @@
   const shadeOf = (rgb, k) => 'rgb(' + rgb.map((v) => Math.round(v * k)).join(',') + ')';
   const SHADES = [0.62, 0.74, 0.86, 1];
 
-  /* opts = { onCursor(i), onView(view) }; data = { grid, corners: [{ name, i }], label } */
   function Track3D(el, opts) {
     this.el = el; this.opts = opts || {}; this.cursor = -1; this.sc = null; this.view = null;
     this.wallMul = 1; this.exag = 2; this.fast = false; this.picks = null; this._raf = 0;
@@ -144,7 +116,7 @@
       if (!self.view) return;
       c.focus({ preventScroll: true });
       drag = { x: ev.clientX, y: ev.clientY, pan: ev.button !== 0 || ev.shiftKey, moved: false, id: ev.pointerId };
-      try { c.setPointerCapture(ev.pointerId); } catch (e) { /* pointer capture is a nicety */ }
+      try { c.setPointerCapture(ev.pointerId); } catch (e) { }
     });
     c.addEventListener('pointermove', (ev) => {
       if (!self.view) return;
@@ -162,8 +134,8 @@
     const up = (ev) => {
       if (!drag) return;
       const was = drag; drag = null; c.classList.remove('grabbing');
-      try { c.releasePointerCapture(was.id); } catch (e) { /* see above */ }
-      if (!was.moved) { // a click: centre the view on that point of the line
+      try { c.releasePointerCapture(was.id); } catch (e) { }
+      if (!was.moved) {
         const r = c.getBoundingClientRect(), i = self.pick(ev.clientX - r.left, ev.clientY - r.top);
         if (i >= 0) self.centreOn(i);
       }
@@ -193,7 +165,6 @@
   Track3D.prototype.queue = function () { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.draw(); }); };
   Track3D.prototype.changed = function () { if (this.opts.onView && this.view) this.opts.onView(Object.assign({}, this.view)); };
 
-  /* view: a saved camera to start from (or null for the fitted one). */
   Track3D.prototype.setData = function (data, view) {
     this.data = data; this.sc = sceneOf(data.grid); this.view = view && this.sc ? Object.assign({}, view) : null;
     this.canvas.setAttribute('aria-label', (data.label || 'Lap') + ' in 3D: the driven line with a wall for brake (red) and throttle (green). The same numbers are in the traces below and in the Telemetry tables tab.');
@@ -203,7 +174,7 @@
     const exagWas = this.exag;
     if (o.wallMul != null) this.wallMul = o.wallMul;
     if (o.exag != null) this.exag = o.exag;
-    if (this.view && this.exag !== exagWas && this.sc) this.view.tz *= this.exag / exagWas; // keep the target on the road
+    if (this.view && this.exag !== exagWas && this.sc) this.view.tz *= this.exag / exagWas;
     this.queue();
   };
   Track3D.prototype.resetView = function () { this.view = null; this.queue(); this.changed(); };
@@ -219,7 +190,6 @@
   Track3D.prototype.zoom = function (k) {
     const v = this.view, R = this.sc.radius; v.dist = U.clamp(v.dist * k, Math.max(15, R * 0.02), R * 8);
   };
-  // Move the target over the ground, so the point under the pointer follows the pointer.
   Track3D.prototype.pan = function (dx, dy) {
     const v = this.view, cam = camera(v, this.el.clientWidth, this.el.clientHeight), k = v.dist / cam.F;
     const fx = Math.cos(v.yaw + Math.PI), fy = Math.sin(v.yaw + Math.PI), back = (dy * k) / Math.max(0.35, Math.sin(v.pitch));
@@ -231,7 +201,6 @@
     this.view.tx = sc.x[i]; this.view.ty = sc.y[i]; this.view.tz = this.zAt(i);
   };
 
-  // The grid index of the line point drawn nearest to (mx, my), within 26 px; -1 when none.
   Track3D.prototype.pick = function (mx, my) {
     const P = this.picks; if (!P) return -1;
     let best = -1, bd = 26 * 26;
@@ -256,8 +225,6 @@
     const brk = rgbOf(ctx, css('--brk')), thr = rgbOf(ctx, css('--thr'));
     const brkS = SHADES.map((k) => shadeOf(brk, k)), thrS = SHADES.map((k) => shadeOf(thr, k));
 
-    // Sample the lap every 2 m (5 m while the view is moving), and project each sample three
-    // times: on the road, at the top of the brake wall, and at the top of the throttle wall.
     const every = Math.max(1, Math.round((this.fast ? 5 : 2) / sc.step));
     const idx = [];
     for (let i = 0; i < sc.n; i += every) idx.push(i);
@@ -283,15 +250,12 @@
     }
     this.picks = picks;
 
-    // The road: one wide band under everything, drawn first.
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.strokeStyle = css('--track'); ctx.lineWidth = 7; ctx.beginPath();
     let pen = false;
     for (let k = 0; k < m; k++) { if (!ok[k]) { pen = false; continue; } if (!pen) { ctx.moveTo(G[k * 3], G[k * 3 + 1]); pen = true; } else ctx.lineTo(G[k * 3], G[k * 3 + 1]); }
     ctx.stroke();
 
-    // Pieces: per stretch between two samples, the line on the road, the brake wall, the
-    // throttle wall on top of it. Each is shaded by how squarely it faces the camera.
     const MIN = Hw * 0.015, fx = cam.f[0], fy = cam.f[1], fl = Math.hypot(fx, fy) || 1;
     const kind = [], seg = [], shade = [], depth = [];
     for (let k = 0; k + 1 < m; k++) {
@@ -306,9 +270,7 @@
     }
     const order = Array.from(depth.keys()).sort((a, b) => depth[b] - depth[a]);
 
-    // Paint far to near, one path per run of pieces in the same colour.
     let style = -1, open = false;
-    // Filled pieces are also outlined in their own colour, so no light seams show between neighbours.
     const flush = () => { if (!open) return; if (style === 0) ctx.stroke(); else { ctx.fill(); ctx.stroke(); } open = false; };
     for (const q of order) {
       const kd = kind[q], k = seg[q], st = kd === 0 ? 0 : kd * 10 + shade[q];
@@ -324,7 +286,6 @@
     }
     flush();
 
-    // Labels: corners and start/finish, above the wall.
     ctx.font = '600 11px ' + css('--font-num'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const label = (i, text, strong) => {
       if (sc.x[i] !== sc.x[i] || !project(cam, sc.x[i], sc.y[i], this.zAt(i) + Hw * 1.18, p)) return;
@@ -335,7 +296,6 @@
     for (const c of (this.data && this.data.corners) || []) label(c.i, c.name, false);
     label(0, 'S/F', true);
 
-    // Cursor: a post from the road to above the wall, with a dot on the road.
     const ci = this.cursor;
     if (ci >= 0 && ci < sc.n && sc.x[ci] === sc.x[ci]) {
       const z = this.zAt(ci), q = [0, 0, 0];

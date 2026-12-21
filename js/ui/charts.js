@@ -1,8 +1,3 @@
-/* Canvas drawing for the two visual components:
-     TraceStack - telemetry traces against lap distance, one panel per channel,
-                  all sharing one distance axis, cursor and zoom
-     TrackMap   - the driven line(s) in plan view
-   Colours come from CSS custom properties so light and dark themes share code. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -24,8 +19,6 @@
     return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * mag;
   }
 
-  /* ---------------- TraceStack ---------------- */
-
   function TraceStack(el, opts) {
     this.el = el; this.opts = opts || {}; this.panels = []; this.x = null; this.range = null; this.cursor = -1; this.drag = null;
     this.ro = new ResizeObserver(() => this.draw());
@@ -43,8 +36,6 @@
 
   TraceStack.prototype.destroy = function () { this.ro.disconnect(); root.removeEventListener('mouseup', this._up); this.el.innerHTML = ''; };
 
-  /* data = { x: distance array, panels: [{ key, label, unit, dec, height, min, max, zero, step,
-              series: [{ name, colorVar, data }], delta: bool }], corners: [{ name, dApex }] } */
   TraceStack.prototype.setData = function (data) {
     this.x = data.x; this.corners = data.corners || []; this.range = this.range && this._len === data.x.length ? this.range : null;
     this._len = data.x.length;
@@ -86,7 +77,6 @@
     c.addEventListener('dblclick', () => self.setRange(null));
   };
 
-  /* Pick one series out by name (or null to clear): drawn on top, thicker, the others faded. */
   TraceStack.prototype.setHighlight = function (name) { if (name === this.highlightName) return; this.highlightName = name; this.draw(); };
 
   TraceStack.prototype.setRange = function (r) { this.range = r; this.draw(); if (this.opts.onRange) this.opts.onRange(r); };
@@ -125,7 +115,6 @@
       if (p.min == null && p.max == null) { const pad = (hi - lo) * 0.08; lo -= pad; hi += pad; }
       const X = (v) => padL + ((v - x0) / (x1 - x0)) * pw, Y = (v) => padT + (1 - (v - lo) / (hi - lo)) * ph;
 
-      // grid and y labels
       ctx.font = '11px ' + css('--font-num'); ctx.textBaseline = 'middle'; ctx.lineWidth = 1;
       const ys = niceStep(hi - lo, 3);
       for (let v = Math.ceil(lo / ys) * ys; v <= hi + 1e-9; v += ys) {
@@ -134,17 +123,14 @@
         ctx.fillStyle = muted; ctx.textAlign = 'right';
         ctx.fillText((Math.abs(ys) < 1 ? v.toFixed(Math.abs(ys) < 0.1 ? 2 : 1) : String(Math.round(v))).replace('-', '−'), padL - 6, yy);
       }
-      // corner guides
       ctx.textAlign = 'center';
       let lastLabel = -Infinity;
       for (const c of this.corners) {
         if (c.dApex < x0 || c.dApex > x1) continue;
         const xx = Math.round(X(c.dApex)) + 0.5;
         ctx.strokeStyle = grid; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(xx, padT); ctx.lineTo(xx, padT + ph); ctx.stroke(); ctx.setLineDash([]);
-        // skip a name that would run into the previous one
         if (p.first && xx - lastLabel > 26) { ctx.fillStyle = muted; ctx.textBaseline = 'alphabetic'; ctx.fillText(c.name, xx, 11); ctx.textBaseline = 'middle'; lastLabel = xx; }
       }
-      // x axis on the last panel
       if (p.last) {
         const xs = niceStep(x1 - x0, Math.max(3, Math.floor(pw / 110)));
         ctx.fillStyle = muted; ctx.textBaseline = 'top';
@@ -156,10 +142,8 @@
         ctx.strokeStyle = axis; ctx.beginPath(); ctx.moveTo(padL, padT + ph + 0.5); ctx.lineTo(W - padR, padT + ph + 0.5); ctx.stroke();
         ctx.textBaseline = 'middle';
       }
-      // series (later series drawn first so the first one sits on top)
       ctx.save(); ctx.beginPath(); ctx.rect(padL, padT - 2, pw, ph + 4); ctx.clip();
       const stride = Math.max(1, Math.floor((i1 - i0) / (pw * 2)));
-      // Draw order, back to front: grey overflow laps, coloured laps (first series on top), then the highlighted lap.
       const hl = this.highlightName;
       const order = p.series.map((s, k) => ({ s, k })).sort((a, b) => ((a.s.name === hl ? 2 : a.s.muted ? 0 : 1) - (b.s.name === hl ? 2 : b.s.muted ? 0 : 1)) || b.k - a.k);
       for (const { s } of order) {
@@ -178,12 +162,10 @@
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      // drag-to-zoom band
       if (this.drag) {
         const a = X(Math.min(this.drag.x0, this.drag.x1)), b = X(Math.max(this.drag.x0, this.drag.x1));
         ctx.fillStyle = css('--select'); ctx.fillRect(a, padT, b - a, ph);
       }
-      // cursor
       const ci = this.cursor;
       if (ci >= 0 && x[ci] >= x0 && x[ci] <= x1) {
         const xx = Math.round(X(x[ci])) + 0.5;
@@ -196,8 +178,6 @@
       }
       ctx.restore();
 
-      // Live readout in the panel header. With up to six laps every value is shown; with more,
-      // only the first (reference) lap and the highlighted one, since the lap bar is the full legend.
       const dec = p.dec == null ? 1 : p.dec;
       const shown = p.series.length <= 6 ? p.series : p.series.filter((s, k) => k === 0 || s.name === hl);
       let html = '';
@@ -215,8 +195,6 @@
     }
     if (this.opts.onDraw) this.opts.onDraw();
   };
-
-  /* ---------------- TrackMap ---------------- */
 
   function TrackMap(el, opts) {
     this.el = el; this.opts = opts || {}; this.view = null; this.cursor = -1; this.data = null;
@@ -263,8 +241,6 @@
   TrackMap.prototype.resetView = function () { this.view = null; this.draw(); };
   TrackMap.prototype.setHighlight = function (name) { if (name === this.highlightName) return; this.highlightName = name; this.draw(); };
 
-  /* data = { lines: [{ name, colorVar, x, y, colors? }], corners: [{ name, i }], marks: [{ i, label }] }
-     The first line is the one the cursor follows and the one that can be coloured per point. */
   TrackMap.prototype.setData = function (data, keepView) {
     this.data = data; if (!keepView) this.view = null; this.draw();
   };
@@ -297,7 +273,6 @@
     const v = this.view, surface = css('--surface'), muted = css('--muted'), ink = css('--ink');
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
 
-    // tarmac: a wide soft band under the first line so the laps read as lines on a track
     const base = this.data.lines[0];
     ctx.strokeStyle = css('--track'); ctx.lineWidth = Math.max(9, 13 * v.s);
     this.path(ctx, base, 0, base.x.length - 1); ctx.stroke();
@@ -321,7 +296,6 @@
     }
     ctx.globalAlpha = 1;
 
-    // start/finish and corner labels, pushed outward from the middle of the track
     ctx.font = '600 11px ' + css('--font-num'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const label = (i, text, strong) => {
       if (base.x[i] !== base.x[i]) return;
@@ -338,14 +312,12 @@
       if (px === px) { ctx.fillStyle = ink; ctx.fillRect(px - 2, py - 7, 4, 14); label(0, 'S/F', true); }
     }
 
-    // scale bar
     const targetPx = 90, metres = niceStep(targetPx / v.s, 1), bw = metres * v.s;
     ctx.strokeStyle = muted; ctx.lineWidth = 1; ctx.beginPath();
     ctx.moveTo(14.5, H - 18); ctx.lineTo(14.5, H - 13.5); ctx.lineTo(14.5 + bw, H - 13.5); ctx.lineTo(14.5 + bw, H - 18); ctx.stroke();
     ctx.fillStyle = muted; ctx.textAlign = 'left'; ctx.font = '11px ' + css('--font-num');
     ctx.fillText(metres >= 1000 ? metres / 1000 + ' km' : metres + ' m', 20 + bw, H - 15);
 
-    // cursor dots (2px surface ring so overlapping dots stay distinct)
     if (this.cursor >= 0) {
       for (let li = this.data.lines.length - 1; li >= 0; li--) {
         const L = this.data.lines[li], i = Math.min(L.x.length - 1, Math.round((this.cursor / Math.max(1, base.x.length - 1)) * (L.x.length - 1)));

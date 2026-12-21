@@ -7,15 +7,12 @@ const base = () => setupFor();
 const AD = STA.advisor;
 const usMidLow = { id: 'us-mid-low', kind: 'understeer', phase: 'mid', band: 'low', title: 'Mid-corner understeer in slow corners', severity: 0.7, confidence: 'medium' };
 
-/* "role|axle|dir" -> lap evidence entry, as learning.knowledge builds it */
 const entry = (role, axle, dir, o) => {
   const key = AD.blockKey(role, axle, dir);
-  // two runs made alone and both followed by faster laps: strong enough to hold (advisor.LAP_HOLD)
   return [key, Object.assign({ key, title: AD.titleFor(role, dir, axle), role, axle, dir, faster: 2, slower: 0, same: 0, net: -0.6, n: 2, trials: [{ word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }] }, o)];
 };
 const evidence = (...es) => new Map(es);
 const advise = (opts, finding) => AD.advise({ findings: [finding || usMidLow] }, base(), opts);
-// Without any evidence the first suggestion for the finding is the front bar softened
 const first = advise().suggestions[0], opposite = first.dir === '+' ? '-' : '+';
 
 test('the first suggestion is a front bar change with no evidence to argue with it', () => {
@@ -93,8 +90,6 @@ test('a quicker finding the driver felt is treated as a problem like any other',
   assert.ok(mine.length && mine.every((s) => !s.doubt));
 });
 
-/* ---- found by the independent review, 15 December 2026 ---- */
-
 test('review 1: a cure for a problem measured to cost time is offered, with the lap record said beside it', () => {
   const costs = Object.assign({}, usMidLow, { cost: { verdict: 'costs' } });
   const adv = advise({ lapEvidence: evidence(entry(first.role, first.axle, opposite)) }, costs);
@@ -125,7 +120,6 @@ test('review 1: a floor on the ground is still raised, whatever the lap record s
 });
 
 test('review 1: no extra step against a problem found on these laps', () => {
-  // stiffening the front bar paid before; now there is mid-corner understeer, whose first answer is a softer front bar
   const adv = advise({ lapEvidence: evidence(entry('arb', 'front', '+')) }, Object.assign({}, usMidLow, { cost: { verdict: 'costs' } }));
   assert.ok(!adv.suggestions.some((s) => s.blockKey === 'arb|front|+'));
 });
@@ -182,7 +176,6 @@ test('judge: a 0.5% gain on very different fuel is "same" with a fuel note; on e
   assert.strictEqual(equal.fuelNote, '');
 });
 
-/* knowledge: summaries need the fields pairs() reads */
 let n = 0;
 const run = (setup, pace) => ({ id: 'run-' + (++n), sim: 'iracing', car: 'Test GT3', track: 'Test Ring', recordedAt: 1767225600000 + n * 3600000, bestLap: pace, medianLap: pace, lapSpread: 0.1, setupId: setup.id, findings: [], metrics: {}, habits: [] });
 const q = { sim: 'iracing', car: 'Test GT3' };
@@ -203,7 +196,6 @@ test('knowledge.lapEvidence: two changes made together count 0.5 each', () => {
   assert.strictEqual(ev.get('arb|front|-').trials[0].shared, 1);
 });
 
-/* Wing and gearing answers belong to the circuit they were found at. */
 const atTrack = (e, track) => { e[1].tracks = { [STA.util.slug(track)]: Object.assign({}, e[1]) }; return e; };
 
 test('a wing change that paid at another track is not offered here; one that paid here is', () => {

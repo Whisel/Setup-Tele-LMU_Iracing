@@ -1,21 +1,3 @@
-/* Le Mans Ultimate native telemetry reader (.duckdb files from UserData\Telemetry).
-
-   The file is a DuckDB database with one table per channel:
-     continuous channel : column `value` (or value1..value4 per wheel, FL FR RL RR),
-                          no timestamps - row position implies time
-     event channel      : columns `ts`, `value` (or value1..4), written on change
-   plus `channelsList`, `eventsList` and a key/value `metadata` table whose
-   `CarSetup` entry is a JSON copy of the setup that was on the car.
-
-   `GPS Time` is a 100 Hz clock on the same time axis as the event `ts` column,
-   so it is used to give every continuous row a real timestamp. That keeps the
-   channels aligned even when a channel's true rate differs from its declared
-   rate or the game stalls for a moment.
-
-   This module only needs a tiny database interface so it can be driven by
-   duckdb-wasm in the browser or anything else in tests:
-     db.rows(sql) -> Promise<Array<object>>
-     db.cols(sql) -> Promise<{ [column]: TypedArray }>            */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -56,7 +38,6 @@
     if (!gps || gps.length < 10) throw new Error('The recording is empty (no GPS Time samples).');
     const nGps = gps.length;
 
-    /* Timestamp of row i in a channel that has n rows. */
     function rowTimes(n) {
       const t = new Float64Array(n);
       if (n === nGps) { t.set(gps); return t; }
@@ -70,7 +51,6 @@
 
     const out = { meta, units, tStart: gps[0], tEnd: gps[nGps - 1], gpsTime: gps, cont: {}, wheel: {}, events: {}, tables: Array.from(tables), warnings: [] };
 
-    // Detect stalls: gaps in the 100 Hz clock well above its period.
     let gaps = 0, worst = 0;
     for (let i = 1; i < nGps; i++) { const d = gps[i] - gps[i - 1]; if (d > 0.25) { gaps++; if (d > worst) worst = d; } }
     if (gaps > 1) out.warnings.push(gaps + ' gaps in the recording clock (longest ' + worst.toFixed(2) + ' s). Channels were re-aligned to the clock, but data inside the gaps is interpolated.');
@@ -100,7 +80,6 @@
     return out;
   }
 
-  /* Read only what is needed to list a recording: metadata and the setup. */
   async function readMeta(db) {
     const meta = {};
     for (const r of await db.rows('SELECT key, value FROM metadata')) meta[String(r.key)] = r.value == null ? '' : String(r.value);

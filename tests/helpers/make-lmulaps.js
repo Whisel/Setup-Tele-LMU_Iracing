@@ -1,13 +1,11 @@
 'use strict';
-/* Writes a ".lmulaps" file (the format of recorder/lmu-recorder.ps1) from a simulated run,
-   so the app's reader can be tested without PowerShell or the game. */
 const COLS = ['Ground Speed', 'Throttle Pos Unfiltered', 'Throttle Pos', 'Brake Pos', 'Clutch Pos', 'Steering Pos', 'Engine RPM', 'G Force Lat', 'G Force Long', 'G Force Vert',
   'Pos X', 'Pos Y', 'Local Vel Forward', 'Local Vel Lateral', 'Yaw Rate', 'Fuel Level', 'FrontRideHeight', 'RearRideHeight', 'Front3rdDeflection', 'Rear3rdDeflection', 'Gear', 'ABS', 'TC', 'Path Lateral', 'Pos Height'];
 const WHEEL_COLS = ['Wheel Speed', 'TyresPressure', 'TyresTempLeft', 'TyresTempCentre', 'TyresTempRight', 'TyresCarcassTemp', 'Tyres Wear', 'Brakes Temp', 'RideHeights', 'Susp Pos'];
 
 function makeLmuLaps(run, extra) {
   extra = extra || {};
-  const n = run.n, G = 9.80665, t0 = 100; // the game's clock is well past zero when a run starts
+  const n = run.n, G = 9.80665, t0 = 100;
   const col = {
     'Ground Speed': (j) => run.speed[j] * 3.6, 'Throttle Pos Unfiltered': (j) => run.thr[j] * 100, 'Throttle Pos': (j) => run.thr[j] * 100, 'Brake Pos': (j) => run.brk[j] * 100,
     'Steering Pos': (j) => run.steer[j] / 4, 'Engine RPM': (j) => run.rpm[j], 'G Force Lat': (j) => run.latG[j], 'G Force Long': (j) => run.longAccel[j] / G,
@@ -16,7 +14,6 @@ function makeLmuLaps(run, extra) {
   };
   const wheel = { 'Wheel Speed': (j) => run.speed[j], TyresPressure: () => 165, TyresTempLeft: () => 80, TyresTempCentre: () => 85, TyresTempRight: () => 82, TyresCarcassTemp: () => 78,
     'Tyres Wear': () => 98, 'Brakes Temp': () => 400, RideHeights: () => 0.05, 'Susp Pos': () => 0.07 };
-  // the setup block: an object is written as the game would send it; a string is written as it is (to test bad replies)
   const block = Buffer.from(extra.setup == null ? '' : typeof extra.setup === 'string' ? extra.setup : JSON.stringify(extra.setup), 'utf8');
   const ts = [], num = [], time = [];
   for (let j = 1; j < n; j++) if (run.lap[j] !== run.lap[j - 1]) { ts.push(t0 + run.t[j]); num.push(run.lap[j]); time.push(ts.length > 1 ? ts[ts.length - 1] - ts[ts.length - 2] : 0); }

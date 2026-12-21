@@ -1,8 +1,3 @@
-/* Presents a simulated run as the tables of an LMU .duckdb recording, answering
-   the exact queries STA.lmu.read() sends. Rates and quirks mirror the real files:
-   pedals at 50 Hz, GPS at 10 Hz, change-only event tables, a clock gap at the
-   start, and lateral/longitudinal G stored under each other's names with the
-   sign flipped. */
 const { G } = require('./sim.js');
 
 function fakeLmuDb(run, opts) {
@@ -12,10 +7,10 @@ function fakeLmuDb(run, opts) {
   const col = (step, fn) => Float32Array.from(every(step), fn);
   const R = 6371000, k = 180 / Math.PI;
   const tables = {
-    'GPS Time': { v: Float64Array.from(every(1), (j) => (j === 0 ? t0 : t0 + 0.4 + run.t[j])) }, // gap after the first sample, like the game
+    'GPS Time': { v: Float64Array.from(every(1), (j) => (j === 0 ? t0 : t0 + 0.4 + run.t[j])) },
     'Ground Speed': { v: col(1, (j) => run.speed[j] * 3.6) },
     'Engine RPM': { v: col(1, (j) => run.rpm[j]) },
-    'Steering Pos': { v: col(1, (j) => run.steer[j] / 2.6) }, // percent of lock
+    'Steering Pos': { v: col(1, (j) => run.steer[j] / 2.6) },
     'Throttle Pos': { v: col(2, (j) => run.thr[j] * 100) },
     'Throttle Pos Unfiltered': { v: col(2, (j) => run.thr[j] * 100) },
     'Brake Pos': { v: col(2, (j) => run.brk[j] * 100) },
@@ -29,7 +24,6 @@ function fakeLmuDb(run, opts) {
     'TyresTempCentre': { w: [78, 78, 75, 75].map((v) => col(1, () => v)) },
     'TyresTempRight': { w: [82, 70, 80, 68].map((v) => col(1, () => v)) },
   };
-  // Extra continuous channels a test wants, as { name: { v } }; opts.extra(col) builds them with the same sampler.
   if (opts.extra) Object.assign(tables, opts.extra(col));
   const clock = (j) => t0 + 0.4 + run.t[j];
   const gearTs = [t0], gearV = [run.gear[0]];

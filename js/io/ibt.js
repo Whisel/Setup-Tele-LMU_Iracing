@@ -1,25 +1,9 @@
-/* iRacing .ibt (disk telemetry) reader.
-
-   Layout (little endian), as written by the sim:
-     0    irsdk_header (112 bytes): ver, status, tickRate, sessionInfoUpdate,
-          sessionInfoLen, sessionInfoOffset, numVars, varHeaderOffset, numBuf,
-          bufLen, pad[2], then varBuf[4] of {tickCount, bufOffset, pad[2]}
-     112  disk sub-header (32 bytes): startDate(int64), startTime, endTime
-          (doubles), lapCount, recordCount (int32)
-     varHeaderOffset: numVars × 144 bytes {type, offset, count, countAsTime,
-          pad[3], name[32], desc[64], unit[32]}
-     sessionInfoOffset: YAML text (session, driver, car setup)
-     varBuf[0].bufOffset: fixed-size records of bufLen bytes until end of file
-
-   Files can be hundreds of MB, so sample data is read in slices and only the
-   requested variables are kept. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
 
-  const TYPE_SIZE = [1, 1, 4, 4, 4, 8]; // char, bool, int, bitfield, float, double
+  const TYPE_SIZE = [1, 1, 4, 4, 4, 8];
 
-  /* Wrap a File/Blob, ArrayBuffer, typed array or Node Buffer as {size, read}. */
   function makeSource(src) {
     if (src && typeof src.read === 'function' && typeof src.size === 'number') return src;
     if (typeof Blob !== 'undefined' && src instanceof Blob) {
@@ -44,13 +28,10 @@
     return s;
   }
 
-  /* The session text. Current iRacing builds write it as UTF-8 (a degree sign is two bytes); older files are
-     Windows-1252. UTF-8 is tried first and must decode cleanly, otherwise the old reading is used. Read as
-     Windows-1252, a UTF-8 "°" becomes "Â°", and a camber of "-1.6Â°" no longer has a unit the advice knows. */
   function latin1(u8) {
     if (typeof TextDecoder !== 'undefined') {
-      try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (e) { /* not UTF-8 */ }
-      try { return new TextDecoder('windows-1252').decode(u8); } catch (e) { /* fall through */ }
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (e) { }
+      try { return new TextDecoder('windows-1252').decode(u8); } catch (e) { }
     }
     let s = '';
     for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
@@ -105,11 +86,6 @@
     return { text, info: STA.yaml.parse(text) };
   }
 
-  /* Read an .ibt file.
-     opts.want       array of variable names to extract (missing ones are skipped);
-                     omit to extract every scalar numeric variable
-     opts.headerOnly return session info and variable list without sample data
-     opts.onProgress callback(fraction) */
   async function read(src, opts) {
     opts = opts || {};
     const source = makeSource(src);

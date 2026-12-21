@@ -1,10 +1,8 @@
 const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 
-// Rows in the shape cost.table produces: one per corner and lap.
 const row = (c, lap, T, us, fuel) => ({ c, name: 'C' + c, band: 'low', lap, fuel: fuel || 0, T, us: { mid: us }, os: { mid: NaN } });
 const pickUs = (r) => r.us.mid, all = () => true;
-// `corners` corners of `laps` laps each; x runs 0..laps-1 and T comes from timeOf(x, lap)
 const build = (corners, laps, timeOf, fuelOf) => {
   const rows = [];
   for (let c = 0; c < corners; c++) for (let k = 0; k < laps; k++) rows.push(row(c, k + 1, timeOf(k, c), k, fuelOf ? fuelOf(k) : 0));
@@ -24,7 +22,6 @@ test('more of the measure with faster corner times gives quicker', () => {
 });
 
 test('no relation in 40 or more points gives flat', () => {
-  // a symmetric dip in time is uncorrelated with the straight-line measure
   const v = STA.cost.link(build(3, 14, (x) => 10 + 0.001 * (x - 6.5) * (x - 6.5)), pickUs, all);
   assert.ok(v.n >= 40);
   assert.strictEqual(v.verdict, 'flat');
@@ -41,17 +38,14 @@ test('corners with fewer than MIN_LAPS laps do not count towards the points', ()
 });
 
 test('a trend that comes only from fuel does not give costs', () => {
-  // fuel falls a litre a lap; corner time and the measure both fall with it, and each has its own small scatter
   const nx = [1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, -1], nt = [1, 1, -1, -1, 1, 1, -1, -1, 1, 1, -1, -1];
   const rows = [];
   for (let c = 0; c < 2; c++) for (let k = 0; k < 12; k++) { const f = 50 - k; rows.push({ c, name: 'C' + c, band: 'low', lap: k + 1, fuel: f, T: 80 + 0.03 * f + 0.002 * nt[k], us: { mid: 0.02 * f + 0.002 * nx[k] }, os: {} }); }
   assert.notStrictEqual(STA.cost.link(rows, pickUs, all).verdict, 'costs');
-  // the same laps with the fuel not known (all equal) do look like a cost: it is the fuel adjustment that removes it
   const blind = rows.map((r) => Object.assign({}, r, { fuel: 0 }));
   assert.strictEqual(STA.cost.link(blind, pickUs, all).verdict, 'costs');
 });
 
-/* apply needs a session: a fake one whose lap grids are made by hand (STA.session.lapGrid is replaced for the test and put back). */
 function fakeSession(laps, usOf, timeOf) {
   const s = { ch: {}, laps: [], corners: [{ name: 'C1', band: 'low', a: 10, b: 30 }] };
   for (let k = 0; k < laps; k++) s.laps.push({ idx: k, num: k + 1, complete: true, valid: true, pit: false, time: 90 + timeOf(k) });
@@ -97,7 +91,6 @@ test('apply: a finding the driver felt is not touched, while an unfelt one besid
 });
 
 test('quicker needs a stronger link than costs (review: it is the call a confound can fake)', () => {
-  // the same scatter either way: strong enough for "costs" (t of about 2.25), not for "quicker"
   const noise = [3, -2, 1, -3, 2, -1, 3, -2, 1, -3, 2, -1, 0, 1];
   const rowsFor = (sign) => build(1, 14, (x) => 10 + sign * 0.02 * x + 0.055 * noise[x]);
   const up = STA.cost.link(rowsFor(1), pickUs, all), down = STA.cost.link(rowsFor(-1), pickUs, all);

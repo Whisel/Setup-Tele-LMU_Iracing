@@ -1,9 +1,8 @@
-/* The six tabs. Each render function rebuilds its tab from the current state. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
   const U = STA.util, A = () => STA.app, S = () => STA.session;
-  let live = []; // chart objects of the visible tab, destroyed on re-render
+  let live = [];
 
   const h = (...a) => STA.app.h(...a);
   const view = () => document.getElementById('view');
@@ -23,8 +22,6 @@
         cols.map((c) => { const v = r[c.key]; return h('td', { class: (c.num ? 'num ' : '') + (c.cls || '') + (r._cell && r._cell[c.key] ? ' ' + r._cell[c.key] : '') }, v instanceof Node ? v : [v == null ? '' : String(v)]); })))),
     ]));
   }
-  /* Gearing as measured: where top gear gets to at the fastest point, and each gear's use. Shown whether or not
-     the car's gearing can be changed, so the reading can be checked against the rev counter. */
   function gearingBlock(g) {
     if (!g || !g.fastest) return null;
     const f = g.fastest, pct = Math.round(f.reach * 100), sp = (v) => A().speed(v).toFixed(0) + ' ' + A().speedUnit();
@@ -39,11 +36,6 @@
   }
   const confTag = (c) => h('span', { class: 'conf ' + c, title: 'Confidence: ' + c, 'aria-label': c + ' confidence' }, [h('i', {}), c]);
 
-  /* ---------- shared: every overlaid lap, expressed on the reference lap's grid ---------- */
-
-  /* laps[0] (= a) is the reference; b is the first other lap, used by the views that
-     compare exactly two laps. Each lap gets on(name) -> channel on the reference grid,
-     and delta -> its time difference to the reference along the lap. */
   function pair() {
     const laps = A().overlayLaps();
     if (!laps.length) return null;
@@ -62,7 +54,6 @@
     return { a, b, laps, others: laps.slice(1), onA: (name) => (b ? b.on(name) : null), corners, delta: b ? b.delta : null };
   }
 
-  /* Corner numbers for one lap. Corner windows are indices on the reference grid; scale them if this lap's grid differs. */
   function statsFor(p, lap, c, prev) {
     const k = (lap.grid.n - 1) / (p.a.grid.n - 1);
     if (k === 1) return S().cornerStats(lap.grid, c, prev);
@@ -76,8 +67,6 @@
       return { c, stats, sa: stats[0], sb: stats[1] || null };
     });
   }
-
-  /* ---------- Lap comparison ---------- */
 
   const CHANNELS = [
     ['speed', 'Speed'], ['throttle', 'Throttle'], ['brake', 'Brake'], ['steer', 'Steering'], ['gear', 'Gear'], ['rpm', 'Engine speed'],
@@ -130,7 +119,6 @@
         : [[cols[0], st[1] + '+ °C cooler'], [cols[1], st[0] + '–' + st[1] + ' °C cooler'], [cols[2], 'Within ' + st[0] + ' °C of its lap average'], [cols[3], st[0] + '–' + st[1] + ' °C hotter'], [cols[4], st[1] + '+ °C hotter']],
         label: 'Lap ' + R + ', ' + who + (tm === 'window' ? ' against its window' : ' against its own lap average') });
     } else if (mode === 'gain' && p.b) {
-      // Where each of the two laps gains: slope of the time difference over the surrounding 80 m.
       const ca = css(p.a.colorVar), cb = css(p.b.colorVar), even = css('--muted'), w = Math.round(40 / g.step), d = p.delta;
       lines[0].colors = Array.from(d, (v, i) => { const sl = d[Math.min(d.length - 1, i + w)] - d[Math.max(0, i - w)]; return sl !== sl ? 'transparent' : sl > 0.012 ? ca : sl < -0.012 ? cb : even; });
       legend.push({ swatches: [[ca, R + ' is gaining'], [cb, p.b.letter + ' is gaining'], [even, 'Even']], label: 'Time gained over each stretch, laps ' + R + ' and ' + p.b.letter });
@@ -142,8 +130,6 @@
     return { lines, corners: p.corners.map((c) => ({ name: c.name, i: c.apex })), legend };
   }
 
-  /* Diverging colours for tyre temperature: two blues (cold side), a neutral grey, two reds
-     (hot side). Checked for colour-blind separation against the track ribbon in each theme. */
   function tyreColours() {
     return document.documentElement.dataset.theme === 'dark' ? ['#b7d3f6', '#3987e5', '#66655f', '#ec6a52', '#fbd2c8'] : ['#104281', '#5598e7', '#c4c2ba', '#e34948', '#8f1d1d'];
   }
@@ -177,7 +163,6 @@
     stack.setData({ x: g.d, panels: tracePanels(p), corners: p.corners });
     if (md) { map = new STA.charts.TrackMap(mapBox, { onCursor: (i) => stack.setCursor(i, false) }); live.push(map); map.setData(md); }
 
-    // corner-by-corner table
     if (!p.corners.length) return;
     const rows = cornerRows(p), sp = (v) => A().speed(v).toFixed(1);
     const zoom = (c) => () => stack.setRange([Math.max(0, c.dStart - 150), Math.min(g.d[g.n - 1], c.dEnd + 120)]);
@@ -205,7 +190,6 @@
         [{ key: 'aBrake', label: R + ' brakes at', num: true }], p.b ? [{ key: 'bBrake', label: Bn + ' brakes at', num: true }, { key: 'dBrake', label: Bn + ' − ' + R, num: true, title: 'Positive: ' + Bn + ' brakes later' }] : [],
         [{ key: 'aT', label: R + ' time in corner', num: true }], p.b ? [{ key: 'bT', label: Bn + ' time', num: true }, { key: 'dT', label: Bn + ' − ' + R + ' s', num: true }] : []);
     } else {
-      // Many laps: the reference lap's numbers, each other lap's time against it, and which lap was quickest.
       let widest = null;
       data = rows.map((r) => {
         const times = r.stats.map((st) => st.time);
@@ -230,8 +214,6 @@
     ]));
   }
 
-  /* ---------- Track map ---------- */
-
   function renderMap() {
     const p = pair();
     if (!p) return view().appendChild(empty('Track map', 'Load a telemetry file to see the track and the line you drove.'));
@@ -242,7 +224,6 @@
     const mapBox = h('div', { class: 'mapbox big' }), readout = h('div', { class: 'readout' });
     const tm = STA.tyres.modeOf(p.a.session), useMode = (mode === 'gain' && !p.b) || (mode === 'tyres' && !tm) ? 'lines' : mode;
     const md = mapData(p, useMode);
-    // Your quickest passes, drawn over the map when ticked (line.js; the frame is lap A's session).
     const ln = A().lineFor(p.a.session), lo = ui().lineOn || (ui().lineOn = { ref: false });
     const refPath = ln && ln.ref && ln.ref.path && ln.ref.corners.some((c) => c.quick) ? ln.ref.path : null;
     if (refPath && lo.ref) {
@@ -270,7 +251,7 @@
       h('div', { class: 'map-split' }, [mapBox, h('div', { class: 'map-side' }, [legendEl(md.legend), tyreHint, readout,
         h('p', { class: 'hint', text: 'Scroll to zoom, drag to move, double-click to fit. Move over the line to read the values at that point.' })])]),
     ]));
-    const cols = p.laps.slice(0, 6); // the readout stays readable up to six laps
+    const cols = p.laps.slice(0, 6);
     const tyreCache = new Map(), tyreAt = (l, w) => { const k = l.slot + '|' + w; if (!tyreCache.has(k)) tyreCache.set(k, l.grid.tyreTempM ? STA.tyres.surface(l.grid, w) : null); return tyreCache.get(k); };
     const showAt = (i) => {
       if (i < 0) { readout.innerHTML = '<p class="empty">Move over the line to read values.</p>'; return; }
@@ -297,7 +278,6 @@
       h('button', { class: 'seg-btn' + (v === now ? ' on' : ''), type: 'button', 'aria-pressed': v === now ? 'true' : 'false', text: t, onclick: () => { if (v !== now) { ui().mapView = v; render(); } } })));
   }
 
-  /* The reference lap in 3D: the line with a wall for brake and throttle, and the pedal traces below it. */
   function renderMap3d(p) {
     const g = p.a.grid, R = p.a.letter, s = p.a.session, u = ui();
     const sc = STA.view3d.sceneOf(g), flat = !sc || !sc.z;
@@ -356,8 +336,6 @@
     try { stack.setData({ x: g.d, panels: tracePanels(p), corners: p.corners }); } finally { u.channels = saved; }
     showAt(-1);
   }
-
-  /* ---------- Telemetry tables ---------- */
 
   function lapStats(session) {
     if (session._lapStats) return session._lapStats;
@@ -468,9 +446,6 @@
     ]));
   }
 
-  /* ---------- Library: watched folders, sorted by sim, car and track ---------- */
-
-  // The weather label of a stored run, when its summary has one.
   function libWeather(e, summaries) {
     const sm = e.sessionId ? (summaries || []).find((x) => x.id === e.sessionId) : null, w = A().weatherOf(sm && sm.weather);
     return w.known && w.category !== 'unknown' ? w.label : '';
@@ -494,7 +469,6 @@
       return;
     }
 
-    /* where you left off */
     const last = combos.find((t) => t.key === F.resume.last());
     if (last) {
       const saved = F.resume.get(last.key) || {};
@@ -508,7 +482,6 @@
       ]));
     }
 
-    /* sim > car > track */
     if (!combos.length) view().appendChild(h('section', { class: 'panel' }, [h('p', { class: 'empty', text: L.busy ? 'Indexing the folder…' : 'No recordings found in the folders below yet.' })]));
     for (const sim of tree) {
       view().appendChild(h('section', { class: 'panel' }, [
@@ -540,7 +513,6 @@
       })))))));
     }
 
-    /* folders */
     const state = { ready: '', locked: 'needs your OK to be read again', offline: 'picked for one visit: pick it again to open its files' };
     const count = (id) => L.entries.filter((e) => e.folderId === id && e.kind === 'run' && !e.error).length;
     const bad = L.entries.filter((e) => e.error);
@@ -558,10 +530,6 @@
     ]));
   }
 
-  /* ---------- Setup advice ---------- */
-
-  /* A collapsed block that remembers whether it is open across re-renders. opts.open: open until the driver closes it;
-     opts.label: accessible name when the summary text alone is not enough; opts.cls: extra class. */
   function more(key, summary, children, opts) {
     opts = opts || {};
     const open = ui().open || (ui().open = {});
@@ -571,11 +539,8 @@
   }
   const lower = (t) => String(t || '').replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase());
   const upper = (t) => String(t || '').replace(/^./, (c) => c.toUpperCase());
-  // "a, b, c +2 more"
   const capped = (list, n, sep) => list.slice(0, n).join(sep || ', ') + (list.length > n ? ' +' + (list.length - n) + ' more' : '');
-  // Minutes for a number of laps, rounded up to a whole minute.
   const minutesFor = (laps, lapTime) => { const m = Math.max(1, Math.ceil((laps * lapTime) / 60)); return 'about ' + m + (m === 1 ? ' minute' : ' minutes'); };
-  // This session's stored summary, and where it sits among the runs of this car at this track.
   function runOf(s) {
     const all = A().state.summaries || [], me = all.find((x) => x.id === s.id) || null;
     const mine = all.filter((x) => x.sim === s.meta.sim && STA.library.sameCar(x.car, s.meta.car) && STA.library.sameTrack(x.track, s.trackName) && x.bestLap)
@@ -583,14 +548,11 @@
     const at = mine.findIndex((x) => x.id === s.id);
     return { me, n: at >= 0 ? at + 1 : null, typical: me && me.medianLap ? me.medianLap : null };
   }
-  // Open a closed section further down the tab and bring it into view.
   function openSection(key, id) {
     (ui().open || (ui().open = {}))[key] = true; render();
     const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
   }
 
-  /* "6 laps" or "6 laps (2 in traffic)": the laps the findings were measured on, and how many of them were driven in a
-     tow or following another car. They are kept for the findings (handling.js says why); the typical lap leaves them out. */
   function lapsFrom(s, an) {
     const n = an.lapNums.length, plain = n + (n === 1 ? ' lap' : ' laps');
     if (!STA.traffic || !s.meta.traffic || !s.meta.traffic.known) return plain;
@@ -598,7 +560,6 @@
     return busy ? plain + ' (' + busy + ' in traffic)' : plain;
   }
 
-  /* " · dry, track 36 °C" for the state line; nothing when the weather is not recorded. */
   function weatherStrip(s) {
     const w = A().weatherOf(s.meta && s.meta.weather);
     if (!w.known || w.category === 'unknown') return null;
@@ -607,7 +568,6 @@
     return h('span', { class: 'where-weather', title: w.source || null, text: ' · ' + w.label.toLowerCase() + temp });
   }
 
-  /* The three-run plan in the state strip: " · Three-run plan: run 2 of 3 this visit · 0.49 s of the 3.0 s goal". */
   function planStrip(p) {
     if (!p) return null;
     const goal = p.goal.toFixed(1) + ' s', got = p.gained == null ? '' : p.gained.toFixed(2) + ' s of the ' + goal + ' goal';
@@ -616,11 +576,7 @@
       : 'After the three-run plan (run ' + p.n + ' of this visit) · ' + got;
     return h('span', { class: 'where-plan', text: ' · ' + text + (p.thin ? ' (run 1 had fewer than three laps near its best)' : '') });
   }
-  /* A setup change as "Front ride height: 56.0 mm → 52.3 mm". */
   const changeLine = (c) => (STA.advisor.ROLE[c.role] ? STA.advisor.labelFor(c.role, c.axle) : c.title) + ': ' + c.from + ' → ' + c.to;
-  /* The plan block above "Do next": the carried-over package, then the quickest run of the visit so far and this run
-     against it. Facts for the driver to weigh: no list of settings to put back is given (plan.js says why). Nothing
-     when it has nothing to say. */
   function planBlock(plan, p, pkg) {
     const parts = [];
     if (pkg) {
@@ -638,7 +594,6 @@
       const head = 'Quickest so far this visit: run ' + q.run + ', ' + U.fmtLap(q.record.medianLap) + ' typical' + few + '. ';
       if (q.isThis) parts.push(h('p', { class: 'result win', text: 'Quickest so far this visit: this run, ' + U.fmtLap(q.record.medianLap) + ' typical' + few + '.' }));
       else if (q.lap && q.lap.fair != null) {
-        // The gap with the fuel taken out, against the floor the verdict itself uses, so the words and the figures agree.
         const d = q.lap.fair * q.lap.before, fl = (q.lap.noise * q.lap.before).toFixed(2) + ' s', fuel = Math.abs(q.lap.fuelShift * q.lap.before) >= 0.01 ? ' once the fuel is allowed for' : '';
         const tail = d <= 0 ? 'level with it or quicker once the fuel is allowed for.'
           : d.toFixed(2) + ' s off' + fuel + (q.lap.word === 'slower' ? ', more than the ' + fl + ' scatter between two runs.' : ', inside the ' + fl + ' scatter between two runs: the stopwatch does not separate them.');
@@ -651,16 +606,12 @@
   function renderAdvice() {
     const s = A().active();
     if (!s) return view().appendChild(empty('Setup advice', 'Load a telemetry file to get setup changes for the setup that was on the car.'));
-    // A lap through the pits or one the sim did not time is enough to draw the track, not to judge the car.
     if (!s.refLap || !s.bestLap) return view().appendChild(empty('No timed lap', 'No timed lap in this file. Drive one complete lap that does not pass through the pits, then load it.'));
     const { an: measured, merged: an, notes, adv: advAll } = A().analysisFor(s), sim = s.meta.sim, car = s.meta.car;
-    // The three-run plan (plan.js). A change the carried-over package already sets is not offered again: it moves to
-    // "Not offered, and why", and the rest keep their order, numbered from 1.
     const plan = A().planFor(s) || {}, pst = plan.state, pkg = plan.settled && plan.settled.items.length ? plan.settled : null;
     const pkgKeys = new Set(pkg ? pkg.items.map((it) => it.role + '|' + (it.axle || '')) : []);
     const byPkg = advAll.suggestions.filter((x) => x.role && pkgKeys.has(x.role + '|' + (x.axle || '')));
     const adv = byPkg.length ? Object.assign({}, advAll, { suggestions: advAll.suggestions.filter((x) => byPkg.indexOf(x) < 0).map((x, i) => Object.assign({}, x, { rank: i + 1 })) }) : advAll;
-    // Ticked to start with: the app's first two that come without a known side effect, and every idea of yours that it agrees with.
     const byDefault = new Set(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict && !x.lapAgainst).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => x.key));
     const checked = ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(Array.from(byDefault, (k) => [k, true])));
     const again = () => { ui().contestOpen = null; ui().adviceChecked = null; render(); };
@@ -668,7 +619,6 @@
     const typical = run.typical || s.bestLap.time;
     const rv = STA.learning.review(A().state.summaries, A().state.setups, s, STA.library.reasons.all(), STA.library.feel.all());
 
-    /* --- 1. where the driver is --- */
     const goalBar = h('div', { class: 'goal-bar', role: 'radiogroup', 'aria-label': 'What the setup is for' }, [h('span', { text: 'Setting up for ' }),
       ...[['race', 'A race run'], ['qualifying', 'Qualifying']].map(([g, t]) => h('button', { type: 'button', class: 'seg' + (goal === g ? ' on' : ''), role: 'radio', 'aria-checked': goal === g ? 'true' : 'false',
         disabled: g === 'race' && !st.enough ? true : null, title: g === 'race' && !st.enough ? st.why : null, text: t, onclick: () => { if (goal !== g) { A().setGoal(s, g); ui().adviceChecked = null; render(); } } }))]);
@@ -676,14 +626,12 @@
     const where = h('p', { class: 'where' }, [run.n ? h('b', { text: 'Run ' + run.n }) : null, (run.n ? ' at ' : '') + s.trackName + ' · best ', h('b', { class: 'num', text: U.fmtLap(s.bestLap.time) }),
       bestBusy ? h('span', { title: STA.traffic.detail(s.bestLap), text: ' (' + bestBusy + ')' }) : null,
       run.typical ? ' · typical ' : '', run.typical ? h('span', { class: 'num', text: U.fmtLap(run.typical) }) : null,
-      // The typical lap leaves out laps in a tow or following another car when the run has three others (traffic.js).
       run.typical && run.me.lapBasis === 'clear' && run.me.lapsLeft > 0 ? h('span', { title: 'Laps driven in a tow or following another car are left out of the typical lap, so it shows the car and not the traffic.', text: ' without ' + run.me.lapsLeft + (run.me.lapsLeft === 1 ? ' lap' : ' laps') + ' in traffic' }) : null,
       ' · from ' + lapsFrom(s, an),
       weatherStrip(s), planStrip(pst)]);
     let lastChange = null;
     const wxNow = s.meta && s.meta.weather, wxBefore = rv && !rv.first && rv.before ? rv.before.weather : null;
     if (rv && !rv.first && rv.before && !A().weatherComparable(wxBefore, wxNow)) {
-      // Lap times from a different kind of weather say nothing about the change, so the verdict is not given.
       lastChange = h('div', { class: 'last-change' }, [h('p', { class: 'result same', text: 'The run before was ' + A().weatherOf(wxBefore).label.toLowerCase() + '; lap times are not compared across weather.' })]);
     } else if (rv && !rv.first && !rv.sameSetup && rv.lap && rv.lap.rel != null) {
       const lap = rv.lap, d = lap.after - lap.before, word = lap.word;
@@ -702,12 +650,10 @@
     const planEl = planBlock(plan, pst, pkg);
     if (planEl) view().appendChild(planEl);
 
-    /* --- 2. the changes, three first --- */
     const newValue = (x) => {
       if (!s.setup) return null;
       try {
         const prop = STA.advisor.proposeSetup(s.setup, [x]), ps = prop.params.filter((p) => x.paramIds.indexOf(p.id) >= 0);
-        // Only a numeric move has a new value to show; a step or a worded change keeps the title and amount.
         const was = new Map(s.setup.params.map((p) => [p.id, p.num]));
         if (!ps.length || ps.some((p) => p.was == null || !U.isNum(p.num) || !U.isNum(was.get(p.id)) || p.num === was.get(p.id))) return null;
         return Array.from(new Set(ps.map((p) => p.raw))).join(' / ');
@@ -715,7 +661,6 @@
     };
     const card = (x, expanded) => {
       const tags = [];
-      // One caveat shows on the card: the first of these that applies. The rest are under "More".
       let caveat = null;
       const lapTag = x.lapAgainst ? ['warn', x.lapInside ? 'Your own direction: ' + x.lapAgainst : 'Against your lap record: ' + x.lapAgainst + '. Offered because the problem is measured or felt.'] : null;
       const insteadTag = x.alternativeTo ? ['warn', 'Instead of: ' + x.alternativeTo.join('; ')] : x.insteadOf ? ['warn', 'Instead of: ' + x.insteadOf] : null;
@@ -754,7 +699,6 @@
           Object.keys(STA.advisor.CONTEST).map((why) => h('button', { class: 'btn ghost small', type: 'button', text: STA.advisor.CONTEST[why].label, onclick: () => { STA.library.contested.add(sim, car, x.blockKey, why); again(); } }))
             .concat([h('button', { class: 'btn ghost small', type: 'button', text: 'Not possible on this car', title: 'Records that this setting cannot go further than its current value on this car',
               onclick: () => {
-                // Remember the current value as the limit in this direction, so the change is offered again if the value later moves away from it.
                 for (const p of s.setup.params) {
                   if (x.paramIds.indexOf(p.id) < 0) continue;
                   STA.library.limits.add(sim, car, Object.assign({ paramId: p.id, dir: x.dir, num: U.isNum(p.num) ? p.num : null, raw: p.raw, label: p.section + ' / ' + p.label }, linkedAt(s.setup, p, x.dir)));
@@ -779,12 +723,11 @@
         h('div', { class: 'suggestion-side' }, [confTag(x.confidence)]),
       ]);
     };
-    // Show both: a line habit in a corner of the same speed band as the finding a change is for. The change stays as it is.
     const ln = A().lineFor(s), habitsNow = ln && ln.habits ? ln.habits.items : [];
     const LINE_SAY = { speed: 'carry less speed through the middle than your quickest passes at', radius: 'run a tighter arc than your quickest passes at',
       position: 'sit on a different line from your quickest passes at', turnin: 'turn in at a different point from your quickest passes at' };
     const andList = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]);
-    let lineSaid = false; // once is enough: the first change in a matching speed band carries it
+    let lineSaid = false;
     function lineNote(x) {
       if (!habitsNow.length || lineSaid) return '';
       const bands = new Set(an.findings.filter((f) => (x.findingIds || []).indexOf(f.id) >= 0 && ['low', 'medium', 'high'].indexOf(f.band) >= 0).map((f) => f.band));
@@ -818,9 +761,6 @@
       } })]));
     }
 
-    /* --- 4. or change the driving --- */
-    // Oversteer that starts with the driver's feet: the first tip for each, the rest one click away.
-    // Line habits join them, ranked by the time your own quick passes are worth (the tips carry no figure).
     const driveRows = (adv.driving || []).map((d) => ({ gain: null, li: () => h('li', {}, [h('b', { text: d.tips[0] + ' ' }), h('span', { class: 'evidence', text: 'For ' + lower(d.finding) + '.' })]) }))
       .concat(habitsNow.map((x) => ({ gain: x.gain, li: () => h('li', {}, [h('b', { text: x.action + ' ' }), h('span', { class: 'evidence', text: x.detail })]) })))
       .map((r, i) => ({ r, i })).sort((a, b) => ((b.r.gain || 0) - (a.r.gain || 0)) || a.i - b.i).map((o) => o.r);
@@ -834,13 +774,10 @@
     }
     view().appendChild(h('section', { class: 'panel' }, doNext));
 
-    /* --- 5. the driver's own input --- */
     view().appendChild(h('section', { class: 'panel tell' }, [more('feel', [h('span', { text: 'Felt something different, or want to try a change of your own? ' }), h('span', { class: 'btn ghost small', text: 'Tell the app' })],
       feelPanel(s, an, notes, adv), { open: notes.felt.length > 0 || notes.ideas.length > 0, label: 'Tell the app what you felt, or a change you want to try', cls: 'tell-more' })]));
 
-    /* --- 6. everything else, closed --- */
     const rest = [];
-    // a. Not offered, and why. Changes left out because of what they would do elsewhere, grouped by the reason.
     const blockedList = STA.library.blocked.list(sim, car), contested = contestedList(sim, car, again);
     const heldBy = new Map();
     for (const k of adv.held || []) for (const i of k.items) { const e = heldBy.get(i.why) || heldBy.set(i.why, { titles: new Set(), findings: new Set() }).get(i.why); e.titles.add(i.title); e.findings.add(lower(k.finding)); }
@@ -865,7 +802,6 @@
           h('button', { class: 'link', type: 'button', text: 'Allow again', onclick: () => { STA.library.blocked.remove(sim, car, key); again(); } })]); }))]) : null,
     ], { id: 'sec-out' }));
 
-    // b. What the telemetry shows
     const B = STA.handling;
     let balance = null;
     if (an.balance) {
@@ -895,14 +831,11 @@
       balance,
     ], { id: 'sec-tele' }));
 
-    // c. Did the last change work?  d. What the runs have taught the app.
     const review = reviewPanel(s, rv), learnt = learnedPanel(s);
     if (review) rest.push(more('review', review.summary, review.children, { id: 'sec-review' }));
     if (learnt) rest.push(more('learned', learnt.summary, learnt.children));
-    // e. Fuel and tyre wear  f. Limits for the car
     rest.push(more('run', 'Fuel and tyre wear', runPanel(s, st, adv)));
     if (s.setup) rest.push(limitsPanel(s, adv));
-    // g. How this was worked out
     const goalText = goal === 'race' && st.enough
       ? 'Based on ' + an.lapNums.length + ' clean laps from the whole run. No change is offered that makes the ' + st.labels[0].toLowerCase() + ' or the ' + st.labels[1].toLowerCase() + ' worse.'
       : 'Based on your fastest laps.' + (st.enough ? ' Problems that only show on a full tank are ranked down.' : '');
@@ -915,7 +848,6 @@
     return when === 'start' ? (lone ? 'For a full tank' : 'For the start of the run (full tank, fresher tyres)') : (lone ? 'For a light tank' : 'For late in the run (light tank, older tyres)');
   }
 
-  /* Fuel and tyre wear: how the car changes from the start of a run to the end, and what to do about it. */
   function runPanel(s, st, adv) {
     const W = STA.WHEELS, items = [];
     if (st.fuelPerLap) items.push(h('li', { text: 'Fuel: ' + st.fuelPerLap.toFixed(2) + ' L a lap' + (st.setupFuel ? '. The ' + st.setupFuel.litres.toFixed(1) + ' L in the setup lasts about ' + Math.floor(st.setupFuel.laps) + ' laps.' : '.') }));
@@ -945,7 +877,6 @@
     ];
   }
 
-  /* What the driver felt in this run, and the changes they want to try, with the app's verdict on each. */
   function feelPanel(s, an, notes, adv) {
     const F = STA.feel, AD = STA.advisor, u = ui(), f = u.feelForm || (u.feelForm = { kind: 'understeer', phase: 'entry', band: 'all', amount: 1, axle: 'front' });
     const again = () => { u.adviceChecked = null; render(); };
@@ -972,7 +903,6 @@
       h('button', { class: 'btn ghost', type: 'button', text: 'Add', onclick: addFelt }),
     ]);
 
-    // Settings this car has that the app knows how to reason about, one entry per end of the car.
     const settings = [];
     if (s.setup) for (const role of Object.keys(AD.ROLE)) for (const axle of AD.ROLE[role].fixedAxle ? [null] : ['front', 'rear', null]) {
       const ps = STA.setup.byRole(s.setup, role, axle || undefined);
@@ -1013,7 +943,6 @@
     ];
   }
 
-  /* Changes the driver has contested on this car, each with a way to allow it again. */
   function contestedList(sim, car, again) {
     const list = STA.library.contested.list(sim, car);
     if (!list.length) return null;
@@ -1022,9 +951,6 @@
         h('button', { class: 'link', type: 'button', text: 'Allow again', onclick: () => { STA.library.contested.remove(sim, car, e.contest); again(); } })]); }))]);
   }
 
-  /* Did the change made before this session do what it was meant to?
-     Each change is treated as an experiment: why it was made, what happened, and what the app now thinks. */
-  // { summary, children } for a closed section, or null when there is no earlier run to compare with.
   function reviewPanel(s, rv) {
     const st = A().state;
     if (!rv || rv.first) return null;
@@ -1038,7 +964,6 @@
       const forWhat = c.targets.filter((t) => t.kind !== 'pace').map((t) => lower(t.title)).join('; ');
       const why = c.yours ? 'Your idea: ' + (c.why === 'pace' ? 'lap time' : c.why === 'none' ? 'just trying it' : forWhat || 'no reason given')
         : c.why === 'driver' ? 'Your answer: ' + forWhat : c.why === 'pace' ? 'App\'s reading: ' + lower(c.purpose) : c.why === 'app' ? 'App\'s reading: ' + forWhat : c.why === 'none' ? 'Just trying it' : 'No reason on record';
-      // Lap time where the change acts comes first; then top speed for wing changes; then the handling problem.
       const got = [];
       if (c.time) got.push(h('b', { text: STA.pace.secs(c.time.net) }), ' where it acts' + (c.time.parts.some((p) => Math.abs(p.d) >= 0.01) ? ': ' + c.time.text : ''));
       if (c.top && Math.abs(A().speed(c.top.d)) >= 0.5) got.push((got.length ? '. ' : '') + 'Top speed ' + (c.top.d > 0 ? '+' : '−') + Math.abs(A().speed(c.top.d)).toFixed(0) + ' ' + A().speedUnit());
@@ -1078,7 +1003,6 @@
     ] };
   }
 
-  /* What the before-and-after runs have taught the app about this car. */
   function learnedPanel(s) {
     const know = A().analysisFor(s).know;
     if (!know || !know.relay.length) return null;
@@ -1087,9 +1011,7 @@
     ] };
   }
 
-  /* A limit that depends on another setting (see car-limits.js). */
   const deg = (n, unit) => +(+n).toFixed(2) + (unit ? ' ' + unit : '');
-  // { when } to store with a limit recorded now for setting p, or {} when p has no linked limit that way.
   function linkedAt(setup, p, dir) {
     const k = STA.carLimits.linkOf(setup, p, dir) || (p.link && p.link.dir === dir ? { other: setup.params.find((q) => q.id === p.link.otherId) } : null);
     return k && k.other ? { when: { paramId: k.other.id, num: k.other.num, raw: k.other.raw } } : {};
@@ -1101,7 +1023,6 @@
       + (k.known ? 'At ' + deg(k.at, k.otherUnit) + ' now: ' + deg(k.dir === '+' ? p.hi : p.lo, unit) + (k.estimated ? ' (estimate)' : '') + '.'
         : 'Not known at ' + deg(k.at, k.otherUnit) + ': when the garage stops you, use "Not possible on this car" and it is kept for that ' + k.otherName + ' angle.');
   }
-  // What a suggestion needs to say about linked limits on this car.
   function linkNotes(setup, x) {
     const out = [];
     for (const p of setup.params) {
@@ -1113,7 +1034,6 @@
     return Array.from(new Set(out));
   }
 
-  /* Known limits for the car, and a way to add or correct one. Collapsed until wanted. */
   function limitsPanel(s, adv) {
     const sim = s.meta.sim, car = s.meta.car, mine = STA.library.limits.list(sim, car), f = ui().limitForm || (ui().limitForm = { dir: '+', value: '' });
     const again = () => { ui().adviceChecked = null; render(); };
@@ -1133,7 +1053,6 @@
     const add = () => {
       const v = parseFloat(f.value), p0 = choices.find((p) => p.id === f.id);
       if (!p0 || !U.isNum(v)) return A().say('warn', 'Enter the limit as a number.');
-      // The same setting on the other side of the car gets the same limit.
       for (const p of choices) if (p === p0 || (p.role && p.role === p0.role && p.axle === p0.axle && p.label === p0.label && p.unit === p0.unit)) {
         STA.library.limits.add(sim, car, Object.assign({ paramId: p.id, dir: f.dir, num: v, raw: v + (p.unit ? ' ' + p.unit : ''), label: p.section + ' / ' + p.label }, linkedAt(s.setup, p, f.dir)));
       }
@@ -1156,8 +1075,6 @@
     ]);
   }
 
-  /* ---------- Driving technique ---------- */
-
   function renderTechnique() {
     const s = A().active();
     if (!s) return view().appendChild(empty('Driving technique', 'Load a telemetry file to see where your own driving has time in it.'));
@@ -1165,7 +1082,6 @@
     const { an } = A().analysisFor(s), tech = A().techFor(s), run = runOf(s);
     const best = tech.ideal ? tech.ideal.time + tech.ideal.gain : s.bestLap ? s.bestLap.time : null;
     const typical = run.typical || best;
-    // "First sentence. The rest." -> [first, rest]
     const split = (t) => { const m = String(t || '').match(/^(.+?[.!?])\s+(.+)$/); return m ? [m[1], m[2]] : [String(t || ''), '']; };
     const item = (x, i, expanded) => {
       const [act, rest] = split(x.how);
@@ -1217,10 +1133,6 @@
     view().appendChild(h('section', { class: 'panel sections' }, rest));
   }
 
-  /* ---------- the line (line.js) ---------- */
-
-  /* Line habits as technique items: one card per corner. A habit for a corner the "best sections" card already names is
-     merged into that card's how; the rest join the list, ranked by gain with the items already there. */
   function withLine(items, ln) {
     const hb = ln && ln.habits ? ln.habits.items : [];
     if (!hb.length) return items;
@@ -1235,7 +1147,6 @@
     return out.map((x, i) => ({ x, i })).sort((a, b) => ((b.x.gain || 0) - (a.x.gain || 0)) || a.i - b.i).map((o) => o.x);
   }
 
-  /* "Your line, corner by corner": this run against your quickest passes. */
   function linePanel(s, ln) {
     if (!s.corners || !s.corners.length || !s.ch.x) return null;
     const ref = ln && ln.ref, n = s.corners.length, sp = (ms) => A().speed(ms), unit = A().speedUnit();
@@ -1264,7 +1175,6 @@
     ] };
   }
 
-  /* Tyre temperatures: the window, where each tyre heats up, and how the runs warmed up. */
   function tyrePanel(s, info) {
     const T = STA.tyres, sim = s.meta.sim, car = s.meta.car, win = info.win, W = STA.WHEELS;
     const cap = (t) => String(t).replace(/^./, (c) => c.toUpperCase());
@@ -1283,7 +1193,6 @@
       : win.pub ? 'Using ' + win.lo + '–' + win.hi + ' °C, ' + T.sourceText(win) + '. Set your own if the pit menu shows a different ideal temperature for your compound.'
       : 'Using a general guide of ' + win.lo + '–' + win.hi + ' °C. The right window depends on the car and compound' + (sim === 'lmu' ? '; Le Mans Ultimate shows the ideal temperature for each compound in the pit menu.' : '.');
 
-    // How the tyres sit against the window
     let status;
     if (info.mode === 'window') {
       status = info.shares ? table([{ key: 'w', label: 'Tyre' }, { key: 'avg', label: 'Average, °C', num: true }, { key: 'b', label: 'Under the window', num: true }, { key: 'i', label: 'In it', num: true }, { key: 'o', label: 'Over it', num: true }],
@@ -1296,7 +1205,6 @@
           info.reading.rows.map((x, w) => ({ w: name(w), in: U.fmt(x.inner, 0), mid: U.fmt(x.mid, 0), out: U.fmt(x.outer, 0), avg: U.fmt(x.avg, 0), v: word[info.reading.verdict[w]] })))]);
     } else status = h('p', { class: 'empty', text: 'iRacing took no tyre readings in the pits after these laps, so the app cannot tell whether they reached the window. Stop in your pit box after a run: iRacing takes the readings there.' });
 
-    // Where each tyre heats up
     const spots = info.spots.length ? h('div', { class: 'findings compact' }, info.spots.map((x) => h('article', { class: 'finding' }, [
       h('div', { class: 'finding-head' }, [h('h3', { text: x.corner + ', ' + T.WHEEL_TEXT[x.wheel] + ' tyre' })]),
       h('p', {}, [info.mode === 'window'
@@ -1309,8 +1217,6 @@
       ? 'No tyre goes over the window in a corner. Le Mans Ultimate\'s tyre temperatures change slowly, so short spikes would not show.'
       : 'No corner stands out: each tyre heats up about as much in every corner.' });
 
-    // Each run: when the tyres came in
-    // runs too short to say anything are left out, unless there is nothing else
     const long = info.runs.filter((r) => r.laps.length >= 2 && !(r.warmAt == null && r.short && info.mode !== 'window'));
     const runs = long.length ? long : info.runs.filter((r) => r.laps.length >= 2);
     const list = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
@@ -1337,7 +1243,6 @@
     const rt = info.routine;
     const routine = h('ol', { class: 'steps' }, rt.steps.map((x) => h('li', {}, [h('b', { text: x.title + '. ' }), x.text])));
 
-    // The verdict in a few words for the closed section, and whether a tyre sits outside the window.
     const outs = info.mode === 'window' ? (info.shares || []).map((x, w) => (x.avg < win.lo ? T.WHEEL_TEXT[W[w]] + ' under' : x.avg > win.hi ? T.WHEEL_TEXT[W[w]] + ' over' : null)).filter(Boolean)
       : info.reading ? info.reading.verdict.map((v, w) => (v === 'cold' ? T.WHEEL_TEXT[W[w]] + ' under' : v === 'hot' ? T.WHEEL_TEXT[W[w]] + ' over' : null)).filter(Boolean) : [];
     const summary = 'Tyre temperatures' + (outs.length ? ': ' + capped(outs, 2) + ' the window' : info.spots.length ? ': ' + T.WHEEL_TEXT[info.spots[0].wheel] + ' heats up most, in ' + info.spots[0].corner : '');
@@ -1352,8 +1257,6 @@
     ] };
   }
   const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
-
-  /* ---------- Baseline setup ---------- */
 
   function renderBaseline() {
     const st = A().state, s = A().active(), b = ui().baseline || (ui().baseline = {});
@@ -1457,8 +1360,6 @@
     }
   }
 
-  /* ---------- Setups and differences ---------- */
-
   function renderSetups() {
     const st = A().state, s = A().active(), all = st.setups.slice();
     const f = ui().setupFilter || (ui().setupFilter = { sim: s ? s.meta.sim : '', car: s ? s.meta.car : '', track: '' });
@@ -1506,7 +1407,6 @@
     if (picked.length < 2) return;
     const refS = picked[0], onlyDiff = ui().onlyDiff !== false, hideCalc = ui().hideCalc !== false;
     const diffs = picked.slice(1).map((x) => STA.setup.diff(refS, x));
-    // union of rows in reference order
     const order = [], seen = new Map();
     diffs.forEach((d, k) => d.forEach((r) => { if (!seen.has(r.id)) { seen.set(r.id, { id: r.id, section: r.section, label: r.label, derived: r.derived, ref: r.a, cells: [] }); order.push(r.id); } const e = seen.get(r.id); if (r.a != null) e.ref = r.a; e.cells[k] = r; }));
     let nDiff = 0;
@@ -1546,7 +1446,6 @@
     ({ compare: renderCompare, map: renderMap, tables: renderTables, library: renderLibrary, advice: renderAdvice, technique: renderTechnique, baseline: renderBaseline, setups: renderSetups }[tab] || renderCompare)();
   }
 
-  /* Pick one overlaid lap out in whatever charts are on screen (null clears it). */
   function highlight(letter) { for (const c of live) if (c.setHighlight) c.setHighlight(letter); }
 
   STA.views = { render, highlight };

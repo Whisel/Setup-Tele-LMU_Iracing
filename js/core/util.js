@@ -1,6 +1,3 @@
-/* Shared helpers. Every file attaches to one global namespace (STA) so the app
-   runs from a plain file:// page with classic <script> tags, and the same files
-   can be require()d from Node for the tests. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -38,7 +35,6 @@
     return n > 1 ? Math.sqrt(s / (n - 1)) : 0;
   };
 
-  /* Pearson correlation of two equal-length arrays, ignoring NaN pairs. */
   U.corr = function (a, b) {
     let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
     for (let i = 0; i < a.length; i++) {
@@ -50,7 +46,6 @@
     return va > 0 && vb > 0 ? cov / Math.sqrt(va * vb) : 0;
   };
 
-  /* Centred moving average with a window of `w` samples (forced odd). */
   U.smooth = function (a, w) {
     w = Math.max(1, w | 0); if (w % 2 === 0) w++;
     if (w === 1) return Float64Array.from(a);
@@ -64,8 +59,6 @@
     return out;
   };
 
-  /* Linear interpolation of ys(xs) at each value of xq. xs must be non-decreasing.
-     mode 'step' holds the previous sample instead (for gears, flags). */
   U.interp = function (xs, ys, xq, mode, Out) {
     const n = xs.length, m = xq.length, out = new (Out || Float32Array)(m);
     if (!n) { out.fill(NaN); return out; }
@@ -84,7 +77,6 @@
     return out;
   };
 
-  /* Evaluate a change-only event list (ts, values) on a time base. */
   U.stepEvents = function (ts, vals, tq, dflt, Out) {
     const out = new (Out || Float32Array)(tq.length);
     let j = -1;
@@ -95,7 +87,6 @@
     return out;
   };
 
-  /* Least-squares slope of y = k·x through the origin. */
   U.slopeThroughOrigin = function (x, y) {
     let sxy = 0, sxx = 0;
     for (let i = 0; i < x.length; i++) { sxy += x[i] * y[i]; sxx += x[i] * x[i]; }
@@ -116,7 +107,6 @@
 
   U.slug = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-  /* Small stable string hash (FNV-1a), used for setup fingerprints and ids. */
   U.hash = function (str) {
     let h = 0x811c9dc5;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }

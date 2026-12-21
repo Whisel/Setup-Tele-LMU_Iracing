@@ -2,8 +2,6 @@ const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 
 const MAX = 8000, SHIFT = 7000, HZ = 10;
-/* One lap by hand: gears 1-5 pulled to the driver's shift point at full throttle, then a 10 s full-throttle run in
-   top gear whose revs climb to `topRpm`, then braking. `hold` seconds at the end of the run stay at `holdRpm`. */
 function lap(topRpm, opts) {
   opts = opts || {};
   const rpm = [], gear = [], throttle = [], brake = [], speed = [];
@@ -75,8 +73,6 @@ test('setup roles: gear stacks and single ratios are gear, a speed reading in km
   assert.notStrictEqual(role('chassis/gearratios/speedinfirst'), 'gear');
 });
 
-/* ---- found by the independent review, 15 December 2026 ---- */
-
 test('review 6a: out of revs in 5th with a 6th never taken is a missed change, not long or short gearing', () => {
   const g = () => { const l = lap(0.96 * SHIFT, { hold: 3, holdRpm: 7900 }); l.gear = l.gear.map((x) => (x === 6 ? 5 : x)); return l; };
   const out = STA.gearing.analyse(sess(geared(), { gears: 6 }), [g(), g()], 'the fastest laps');
@@ -86,7 +82,6 @@ test('review 6a: out of revs in 5th with a 6th never taken is a missed change, n
 });
 
 test('review 6b: a slow gear change before the fastest point does not hide top gear', () => {
-  // H-pattern: half a second off the throttle into top gear, which then pulls for 1.8 s to 77% of the shift point
   const rpm = [], gear = [], throttle = [], brake = [], speed = [];
   const put = (g, r, th, br, v) => { gear.push(g); rpm.push(r); throttle.push(th); brake.push(br); speed.push(v); };
   for (let g = 1; g <= 3; g++) for (let i = 0; i < 5 * HZ; i++) put(g, 4000 + (SHIFT - 4000) * (i / (5 * HZ - 1)), 1, 0, 10 + g * 12 + i * 0.2);

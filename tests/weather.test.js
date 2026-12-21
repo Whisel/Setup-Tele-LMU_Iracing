@@ -1,6 +1,3 @@
-/* The weather record of a session (js/model/weather.js), how sessions get it, and that lap times are not compared
-   across weather (learning.js). Every one of the owner's recordings is dry, so every wet case below runs on made-up
-   channel data: plain arrays, or simulated .ibt / .lmulaps files with extra channels written into them. */
 const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 const sim = require('./helpers/sim.js');
@@ -11,8 +8,6 @@ const W = STA.weather;
 const fill = (n, v) => Array.from({ length: n }, () => v);
 const steps = (n, a, b, at) => Array.from({ length: n }, (_, i) => (i < n * at ? a : b));
 
-/* ---------- category table ---------- */
-
 test('category table: every row', () => {
   assert.strictEqual(W.categorise(0, 0, 0), 'dry');
   assert.strictEqual(W.categorise(0.6, 0.4, 0.6), 'wet');
@@ -20,7 +15,6 @@ test('category table: every row', () => {
   assert.strictEqual(W.categorise(0, 0.4, 0.4), 'wetting');
   assert.strictEqual(W.categorise(0, 0.1, 0.6), 'mixed');
   assert.strictEqual(W.categorise(null, null, null), 'unknown');
-  // labels in display order
   assert.deepStrictEqual(W.CATEGORIES.map((c) => c.key), ['dry', 'wet', 'drying', 'wetting', 'mixed', 'unknown']);
   assert.deepStrictEqual(W.CATEGORIES.map((c) => c.label), ['Dry', 'Wet', 'Wet to dry', 'Dry to wet', 'Mixed', 'Not recorded']);
 });
@@ -37,42 +31,33 @@ test('category table from iRacing wetness over a run: start and end are medians 
   assert.deepStrictEqual(m.wetness, { start: 0, end: 0, max: 0.8 });
   assert.strictEqual(m.label, 'Mixed');
   assert.strictEqual(m.assumed, false);
-  // a short wet spell inside the first 15% does not move the median at the start
   const blip = fill(100, 1); blip[2] = 6;
   assert.strictEqual(ir(blip).category, 'mixed');
-  // only the window counts
   const late = steps(100, 1, 6, 0.8);
   assert.strictEqual(W.fromIracing({ wetness: late }, {}, 0, 70).category, 'dry');
 });
-
-/* ---------- wetness scale ---------- */
 
 test('iRacing wetness scale: 0 is no reading, 2 (mostly dry) is dry, 3 (very lightly wet) is wet', () => {
   assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7].map(W.iracingWetness), [null, 0, 0.1, 0.25, 0.4, 0.6, 0.8, 1]);
   assert.strictEqual(W.WET, 0.2);
   assert.strictEqual(W.fromIracing({ wetness: fill(50, 2) }, {}, 0, 50).category, 'dry');
   assert.strictEqual(W.fromIracing({ wetness: fill(50, 3) }, {}, 0, 50).category, 'wet');
-  // the 0 iRacing logs for a moment at the start of a file is not a reading
   const start0 = fill(100, 1); for (let i = 0; i < 20; i++) start0[i] = 0;
   const r = W.fromIracing({ wetness: start0 }, {}, 0, 100);
   assert.strictEqual(r.category, 'dry');
   assert.strictEqual(r.wetness.start, 0);
 });
 
-/* ---------- no wetness reading ---------- */
-
 test('iRacing with no wetness reading: wet only when declared wet or rain fell, otherwise dry; always assumed', () => {
   const none = W.fromIracing({ rain: fill(50, 0), declared: fill(50, 0), skies: fill(50, 3) }, {}, 0, 50);
   assert.strictEqual(none.category, 'dry'); assert.strictEqual(none.assumed, true); assert.strictEqual(none.wetness, null);
-  assert.strictEqual(none.skies, 'Overcast'); // overcast skies do not make it wet
+  assert.strictEqual(none.skies, 'Overcast');
   const declared = W.fromIracing({ rain: fill(50, 0), declared: steps(50, 0, 1, 0.5) }, {}, 0, 50);
   assert.strictEqual(declared.category, 'wet'); assert.strictEqual(declared.assumed, true);
   const rain = W.fromIracing({ rain: steps(50, 0, 0.3, 0.9) }, {}, 0, 50);
   assert.strictEqual(rain.category, 'wet'); assert.strictEqual(rain.rain, 0.3);
-  // nothing at all (an old file): dry, assumed
   const bare = W.fromIracing({}, {}, 0, 50);
   assert.strictEqual(bare.category, 'dry'); assert.strictEqual(bare.assumed, true); assert.strictEqual(bare.air, null);
-  // wetness 0 throughout is no reading either
   assert.strictEqual(W.fromIracing({ wetness: fill(50, 0), rain: fill(50, 0.1) }, {}, 0, 50).assumed, true);
 });
 
@@ -96,22 +81,17 @@ test('LMU with no wetness events is not recorded; the sky text is kept', () => {
   assert.strictEqual(r.rain, null);
 });
 
-/* ---------- LMU wetness scale ---------- */
-
 test('LMU wetness given as 0..1 and as 0..100 reads the same', () => {
   const frac = W.fromLmu({ wetness: steps(100, 0, 0.5, 0.5) }, {}, 0, 100);
   const pct = W.fromLmu({ wetness: steps(100, 0, 50, 0.5) }, {}, 0, 100);
   assert.strictEqual(frac.category, 'wetting'); assert.strictEqual(pct.category, 'wetting');
   assert.deepStrictEqual(frac.wetness, pct.wetness);
   assert.strictEqual(pct.wetness.end, 0.5);
-  assert.strictEqual(W.fromLmu({ wetness: fill(20, 15) }, {}, 0, 20).category, 'dry'); // 15% is under the threshold
+  assert.strictEqual(W.fromLmu({ wetness: fill(20, 15) }, {}, 0, 20).category, 'dry');
   assert.strictEqual(W.fromLmu({ wetness: fill(20, 0) }, {}, 0, 20).category, 'dry');
-  // no reading before the first event
   const late = fill(100, NaN); for (let i = 30; i < 100; i++) late[i] = 0.7;
   assert.strictEqual(W.fromLmu({ wetness: late }, {}, 0, 100).category, 'wet');
 });
-
-/* ---------- text and comparable ---------- */
 
 test('text(): label and temperatures (mean of start and end, whole degrees), leaving out what is missing', () => {
   const t = (o) => W.text(Object.assign({ category: 'dry', label: 'Dry', air: null, track: null }, o));
@@ -135,8 +115,6 @@ test('comparable(): false only when both categories are known and differ', () =>
   assert.strictEqual(W.comparable(w('dry'), null), true);
   assert.strictEqual(W.comparable(undefined, undefined), true);
 });
-
-/* ---------- sessions and summaries ---------- */
 
 const ibtSession = async (cols) => {
   const run = sim.drive({ laps: 4, grips: [1, 1, 1, 1] });
@@ -165,7 +143,6 @@ test('an .ibt that turns wet mid-run is "Dry to wet", with temperatures, and sum
   assert.ok(w.track.start > w.track.end);
   assert.match(w.source, /^iRacing: track wetness/);
   assert.deepStrictEqual(STA.session.summaryOf(s).weather, w);
-  // the session text's strings stay where they were
   assert.strictEqual(typeof s.meta.airTemp, 'string');
   assert.ok(!('wx' in s));
 });
@@ -188,13 +165,10 @@ test('a .lmulaps recorder run is "Not recorded" with its one air and track tempe
   assert.strictEqual(w.track.end, 31.6);
   assert.strictEqual(STA.weather.text(w), 'Not recorded · air 24 °C · track 32 °C');
   assert.match(w.source, /lap recorder/);
-  // the same run with wetness events (LMU's .duckdb logs them on change) is read through the same path
   const t0 = raw.tStart, t1 = raw.tEnd;
   raw.events['Minimum Path Wetness'] = { ts: Float64Array.from([t0, t0 + (t1 - t0) * 0.5]), v: Float64Array.from([40, 0]) };
   assert.strictEqual(STA.session.fromLmu(raw, { name: 'x.lmulaps' }).meta.weather.category, 'drying');
 });
-
-/* ---------- lap times across weather ---------- */
 
 const setupFor = (v) => STA.setup.fromIracing(STA.yaml.parse(SETUP_YAML.replace('ArbBlades: 3', 'ArbBlades: ' + v)).CarSetup, { car: 'Test GT3', track: 'Test Ring', name: 'arb ' + v });
 const summary = (id, at, setup, weather) => Object.assign({ id, sim: 'iracing', car: 'Test GT3', track: 'Test Ring', recordedAt: at, setupId: setup.id, bestLap: 90, medianLap: 90.5 }, weather === undefined ? {} : { weather });
@@ -203,20 +177,14 @@ test('pairs(): a wet run and a dry run are not paired; a run with no weather rec
   const a = setupFor(1), b = setupFor(2), c = setupFor(3), setups = [a, b, c];
   const dry = { category: 'dry' }, wet = { category: 'wet' };
   const q = { sim: 'iracing', car: 'Test GT3' };
-  // dry → wet with a setup change: skipped
   assert.strictEqual(STA.learning.pairs([summary('s1', 1, a, dry), summary('s2', 2, b, wet)], setups, q).length, 0);
-  // dry → dry: kept
   assert.strictEqual(STA.learning.pairs([summary('s1', 1, a, dry), summary('s2', 2, b, dry)], setups, q).length, 1);
-  // a summary saved before weather was recorded (no field at all) → wet: kept, and nothing throws
   const old = STA.learning.pairs([summary('s1', 1, a), summary('s2', 2, b, wet)], setups, q);
   assert.strictEqual(old.length, 1);
   assert.strictEqual(old[0].after.id, 's2');
-  // not recorded → wet: kept
   assert.strictEqual(STA.learning.pairs([summary('s1', 1, a, { category: 'unknown' }), summary('s2', 2, b, wet)], setups, q).length, 1);
-  // dry, wet, dry: only the run that came out of the wet is left unpaired with it
   const three = STA.learning.pairs([summary('s1', 1, a, dry), summary('s2', 2, b, wet), summary('s3', 3, c, dry)], setups, q);
   assert.strictEqual(three.length, 0);
-  // knowledge() runs on summaries with and without weather
   assert.doesNotThrow(() => STA.learning.knowledge([summary('s1', 1, a), summary('s2', 2, b, wet), summary('s3', 3, c, dry)], setups, q));
 });
 
@@ -227,8 +195,8 @@ test('trail(): settings moved in other weather are not counted for this run', ()
   const allDry = STA.learning.trail(runs({ category: 'dry' }), setups, session).get('arb|front');
   const wetMiddle = STA.learning.trail(runs({ category: 'wet' }), setups, session).get('arb|front');
   assert.ok(allDry && wetMiddle);
-  assert.strictEqual(allDry.n, 2);          // 1 → 2 → 3 over two dry runs
-  assert.strictEqual(wetMiddle.n, 1);       // the wet run is left out: 1 → 3 in one step
+  assert.strictEqual(allDry.n, 2);
+  assert.strictEqual(wetMiddle.n, 1);
   assert.strictEqual(wetMiddle.then.id, 's1');
 });
 
@@ -241,7 +209,6 @@ test('review(): a run after one in different weather is not judged against it', 
   const rv = STA.learning.review([wet, dry], [a, b], session);
   assert.strictEqual(rv.otherWeather, true);
   assert.strictEqual(rv.lap, undefined, 'no lap verdict across weather');
-  // the same two runs in the same weather are judged
   const rv2 = STA.learning.review([Object.assign({}, wet, { weather: { category: 'dry' } }), dry], [a, b], session);
   assert.ok(rv2.lap && rv2.lap.word === 'faster');
 });

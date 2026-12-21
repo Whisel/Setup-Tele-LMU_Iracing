@@ -1,34 +1,9 @@
-/* The folder library: telemetry folders the app keeps an eye on.
-
-   The driver points the app at the folders the sims write to (for example
-   Documents\iRacing\telemetry and Le Mans Ultimate's UserData\Telemetry).
-   The app remembers the folders, reads only the header of each recording to
-   find out which sim, car and track it is, and keeps that index between
-   visits. Recordings can then be opened straight from the index, sorted by
-   sim, car and track, without choosing the file again.
-
-   How the browser allows this
-   - Chrome and Edge can remember a folder (File System Access API). After a
-     restart the browser may ask once to confirm access; that needs a click.
-   - Other browsers can only read a folder for the current visit. The index is
-     still kept, but the folder has to be picked again before a file can be
-     opened.
-
-   Nothing is copied or uploaded: files are read where they are, on this
-   computer, and the index holds names and header facts only.
-
-   Index entry
-     { id, folderId, path, name, size, lastModified, kind: 'run' | 'setup',
-       sim, car, carClass, track, recordedAt, setupName,
-       sessionId, bestLap, laps      filled in once the run has been opened
-       partial, error                when the header could not be fully read } */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
   const U = STA.util;
   const EXT = /\.(ibt|duckdb|lmulaps|svm)$/i, MAX_FILES = 3000, MAX_DEPTH = 5;
 
-  // For this visit: folderId -> { handle } or { files: Map(path -> File) }.
   const live = new Map();
   const db = () => STA.library.raw();
 
@@ -46,7 +21,6 @@
 
   const source = (f) => live.get(f.id) || (f.handle ? { handle: f.handle } : null);
 
-  /* Folders with their state: ready | locked (needs a click to allow reading again) | offline (picked for one visit only). */
   async function list() {
     const out = [];
     for (const f of (await (await db()).all('folders')).sort((a, b) => a.addedAt - b.addedAt)) {
@@ -56,7 +30,6 @@
     return out;
   }
 
-  /* Ask the driver for a folder and remember it. Needs a click. */
   async function add() {
     const handle = await root.showDirectoryPicker({ mode: 'read', id: 'sta-telemetry' });
     for (const f of await (await db()).all('folders')) {
@@ -65,7 +38,6 @@
     const rec = { id: 'fold-' + U.uid(), name: handle.name, addedAt: Date.now(), lastScan: null, handle };
     try { await (await db()).put('folders', rec); }
     catch (e) {
-      // A browser that hands out folder handles but cannot store them: keep the folder for this visit.
       delete rec.handle; rec.picked = true;
       await (await db()).put('folders', rec);
     }
@@ -73,10 +45,8 @@
     return rec;
   }
 
-  /* Give a remembered folder its handle for this visit (the same folder picked again). */
   function attach(id, handle) { live.set(id, { handle }); }
 
-  /* Fallback for browsers that cannot remember a folder: the files from a folder picker, for this visit. */
   async function addPicked(fileList) {
     const files = Array.from(fileList || []).filter((f) => EXT.test(f.name));
     if (!files.length) return null;
@@ -104,7 +74,6 @@
     }
   }
 
-  /* Which sim, car and track a recording is, from its header only. Also returns the setup stored in it. */
   async function readMeta(file) {
     if (/\.ibt$/i.test(file.name)) {
       const raw = await STA.ibt.read(file, { headerOnly: true });
@@ -116,7 +85,7 @@
       if (info.CarSetup) m.setup = STA.setup.fromIracing(info.CarSetup, { car: m.car, carClass: m.carClass, track: m.track, name: m.setupName || STA.session.runName(m.recordedAt), createdAt: m.recordedAt });
       return m;
     }
-    if (/\.lmulaps$/i.test(file.name)) { // a run from the LMU lap recorder: everything is in its header
+    if (/\.lmulaps$/i.test(file.name)) {
       const mt = (await STA.lmuLive.read(file, { headerOnly: true })).meta;
       const m = { sim: 'lmu', car: mt.CarName || 'Unknown car', carClass: mt.CarClass || '', setupName: '',
         recordedAt: Date.parse(String(mt.RecordingTime || '').replace(/_/g, ':')) || file.lastModified };
@@ -124,7 +93,6 @@
       if (mt.CarSetup) m.setup = STA.setup.fromLmuJson(mt.CarSetup, { car: m.car, carClass: m.carClass, track: m.track, name: STA.session.runName(m.recordedAt), createdAt: m.recordedAt });
       return m;
     }
-    // Le Mans Ultimate: the file name carries the track and time; the car is inside the database.
     const fromName = /^(.*)_([A-Z0-9]+)_(\d{4}-\d\d-\d\dT\d\d_\d\d_\d\dZ)\.duckdb$/i.exec(file.name);
     const guess = { sim: 'lmu', car: 'Unknown car', carClass: '', track: fromName ? fromName[1] : 'Unknown track', setupName: '',
       recordedAt: (fromName && Date.parse(fromName[3].replace(/_/g, ':'))) || file.lastModified, partial: true };
@@ -145,9 +113,6 @@
     if (!rec.usage.lastUsed || when > rec.usage.lastUsed) await STA.library.updateSetup(rec.id, { usage: Object.assign(rec.usage, { lastUsed: when }) });
   }
 
-  /* Bring the index up to date. Only new or changed files are read.
-     opts.ask: may show the browser's permission prompt (only allowed from a click).
-     Returns { added, total, locked: [folders that need a click], offline: [...] }. */
   async function scan(opts) {
     const o = opts || {}, b = await db(), report = { added: 0, removed: 0, total: 0, locked: [], offline: [], failed: 0 };
     const folders = (await b.all('folders')).filter((f) => !o.only || f.id === o.only), all = await b.all('files');
@@ -169,7 +134,6 @@
         try { file = await found[i].get(); } catch (e) { continue; }
         const old = known.get(id);
         if (old && old.size === file.size && old.lastModified === file.lastModified && !old.partial) continue;
-        // A recording the sim is still writing: leave it for the next scan.
         if (Date.now() - file.lastModified < 15000 && !o.includeFresh) continue;
         if (o.onProgress) o.onProgress(f.name + ': ' + file.name, i / found.length);
         const entry = { id, folderId: f.id, path: found[i].path, name: file.name, size: file.size, lastModified: file.lastModified, kind: 'run' };
@@ -184,7 +148,6 @@
             if (m.setup) await keepSetup(m.setup, m.recordedAt);
             delete m.setup;
             Object.assign(entry, m);
-            // The same recording seen before under this name keeps what was learned from opening it.
             if (old && old.recordedAt === entry.recordedAt) Object.assign(entry, { sessionId: old.sessionId, bestLap: old.bestLap, laps: old.laps });
           }
           report.added++;
@@ -208,7 +171,6 @@
     return e;
   }
 
-  /* The File behind an index entry. May show the permission prompt, so call it from a click. */
   async function fileFor(entry) {
     const folder = (await (await db()).all('folders')).find((f) => f.id === entry.folderId);
     const src = folder && source(folder);
@@ -224,8 +186,6 @@
     } catch (e) { throw new Error(entry.name + ' is no longer in "' + folder.name + '". Rescan the folder.'); }
   }
 
-  /* Index entries grouped by sim, then car, then track. Pure: used by the Library tab and the tests.
-     summaries (optional) supply best laps for runs opened in earlier visits. */
   function tree(list, summaries) {
     const best = new Map();
     for (const s of summaries || []) if (s.bestLap) { const k = comboKey(s); if (!best.has(k) || s.bestLap < best.get(k)) best.set(k, s.bestLap); }
@@ -250,7 +210,6 @@
     }));
   }
 
-  /* Where the driver left off in each car and track combination. Small, so it lives in localStorage. */
   let resumeMem = null;
   function resumeAll() {
     if (resumeMem) return resumeMem;
@@ -260,9 +219,9 @@
   }
   const resume = {
     get: (key) => resumeAll().combos[key] || null,
-    set: (key, state) => { const r = resumeAll(); r.combos[key] = state; r.last = key; try { root.localStorage.setItem('sta-resume', JSON.stringify(r)); } catch (e) { /* memory only */ } },
+    set: (key, state) => { const r = resumeAll(); r.combos[key] = state; r.last = key; try { root.localStorage.setItem('sta-resume', JSON.stringify(r)); } catch (e) { } },
     last: () => resumeAll().last || null,
-    clear: () => { resumeMem = { combos: {} }; try { root.localStorage.removeItem('sta-resume'); } catch (e) { /* ignore */ } },
+    clear: () => { resumeMem = { combos: {} }; try { root.localStorage.removeItem('sta-resume'); } catch (e) { } },
   };
 
   STA.folders = { supported, list, add, attach, addPicked, remove, scan, entries, mark, fileFor, tree, comboKey, resume, readMeta };

@@ -1,5 +1,3 @@
-/* Application shell: state, file import, the left rail and the lap bar.
-   The individual tabs live in views.js. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -11,20 +9,16 @@
     ['advice', 'Setup advice'], ['technique', 'Driving technique'], ['baseline', 'Baseline setup'], ['setups', 'Setups and differences'],
   ];
 
-  /* Laps being overlaid: any number, from any loaded session.
-       overlay  = [{ sid, lap, slot }]   slot gives the lap its letter and colour and never changes while it is selected
-       refSlot  = slot of the reference lap, the one every time difference is measured against */
   const state = {
     sessions: [], activeId: null, overlay: [], refSlot: null, tab: 'library', lapSort: (() => { try { return localStorage.getItem('sta-lap-sort') || 'order'; } catch (e) { return 'order'; } })(),
     lib: { folders: [], entries: [], report: null, busy: false },
     speedUnit: 'kmh', setups: [], summaries: [], analysis: new Map(), tech: new Map(), messages: [], ui: {},
   };
-  const SLOT_COLOURS = 8; // distinct colours available; laps beyond that are drawn in a neutral grey
+  const SLOT_COLOURS = 8;
   const letterOf = (slot) => (slot < 26 ? String.fromCharCode(65 + slot) : 'L' + (slot + 1));
   const colourVarOf = (slot) => (slot < SLOT_COLOURS ? '--lap-' + slot : '--lap-x');
   const refEntry = () => state.overlay.find((e) => e.slot === state.refSlot) || state.overlay[0] || null;
   const findEntry = (sid, lap) => state.overlay.find((e) => e.sid === sid && e.lap === lap) || null;
-  // The reference lap and the first other lap are still available as A and B for the views that compare exactly two laps.
   Object.defineProperty(state, 'A', { get: () => refEntry() });
   Object.defineProperty(state, 'B', { get: () => { const r = refEntry(); return state.overlay.find((e) => e !== r) || null; } });
 
@@ -42,14 +36,11 @@
   function setRef(sid, lap) { addLap(sid, lap); state.refSlot = findEntry(sid, lap).slot; }
   function clearLaps() { state.overlay = []; state.refSlot = null; }
 
-  /* The laps that can be compared, fastest first: timed laps, or any complete lap when none is timed. */
   function rankedLaps(s) {
     const timed = s.laps.filter((l) => l.complete && l.valid).sort((a, b) => a.time - b.time);
     return timed.length ? timed : s.laps.filter((l) => l.complete).sort((a, b) => a.time - b.time);
   }
   const DEFAULT_LAPS = 3;
-  /* Overlay the fastest n laps of a session in place of the ones from it shown now. Laps from other
-     sessions stay. The fastest becomes the reference unless the reference is from another session. */
   function showFastest(s, n) {
     const keepRef = refEntry() && refEntry().sid !== s.id;
     for (const e of state.overlay.filter((e) => e.sid === s.id)) removeLap(e.sid, e.lap);
@@ -58,7 +49,6 @@
     if (!keepRef && pickd.length) setRef(s.id, pickd[0].idx);
   }
 
-  /* Every overlaid lap, resolved, reference first. Keeps enough distance grids cached for all of them. */
   function overlayLaps() {
     const perSession = new Map();
     for (const e of state.overlay) perSession.set(e.sid, (perSession.get(e.sid) || 0) + 1);
@@ -70,8 +60,6 @@
     }
     return out.sort((x, y) => (y.isRef ? 1 : 0) - (x.isRef ? 1 : 0));
   }
-
-  /* ---------- small helpers shared with views.js ---------- */
 
   function h(tag, attrs, children) {
     const el = document.createElement(tag);
@@ -92,16 +80,13 @@
   const speedUnit = () => (state.speedUnit === 'mph' ? 'mph' : 'km/h');
   const simName = (s) => (s === 'iracing' ? 'iRacing' : s === 'lmu' ? 'Le Mans Ultimate' : s);
   const dateText = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
-  // When a session was recorded, in the viewer's own time zone.
   const dayText = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }) : 'Date unknown');
   const timeText = (ms) => (ms ? new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '');
   const whenText = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + timeText(ms) : '');
-  // LMU runs have no setup name of their own, so the app names them after the recording time; no need to show that twice.
   const namedSetup = (s) => (s.setup && !/^Driven \d{4}-/.test(s.setup.name) ? s.setup.name : '');
   const sessionById = (id) => state.sessions.find((s) => s.id === id) || null;
   const active = () => sessionById(state.activeId);
 
-  /* Resolve a lap selection { sid, lap } to its session, lap and distance grid. */
   function pick(sel) {
     if (!sel) return null;
     const s = sessionById(sel.sid); if (!s) return null;
@@ -109,10 +94,6 @@
     return { session: s, lap, grid: STA.session.lapGrid(s, lap) };
   }
 
-  /* Handling analysis is cached per session; the advice is rebuilt each time because it
-     depends on what the driver has marked as not possible on this car. */
-  /* What the setup is for: 'race' (the whole run, both ends of it) or 'qualifying' (the fastest laps).
-     Kept per car; until the driver picks, a recording with a proper run is read as a race. */
   function goalStore() { try { return JSON.parse(localStorage.getItem('sta-goal') || '{}'); } catch (e) { return {}; } }
   function stintFor(session) {
     if (!state.stint) state.stint = new Map();
@@ -122,7 +103,7 @@
   function goalFor(session) { const g = goalStore()[session.meta.sim + '|' + session.meta.car]; return g === 'race' || g === 'qualifying' ? g : STA.stint.goalDefault(stintFor(session)); }
   function setGoal(session, goal) {
     const all = goalStore(); all[session.meta.sim + '|' + session.meta.car] = goal;
-    try { localStorage.setItem('sta-goal', JSON.stringify(all)); } catch (e) { /* storage may be off */ }
+    try { localStorage.setItem('sta-goal', JSON.stringify(all)); } catch (e) { }
     state.analysis.delete(session.id); state.tech.delete(session.id);
   }
 
@@ -130,37 +111,28 @@
     const goal = goalFor(session);
     if (!state.analysis.has(session.id) || state.analysis.get(session.id).goal !== goal) {
       const c = stintFor(session);
-      // handling: what shows. stint: at which end of the run. cost: whether it costs lap time on these laps.
       state.analysis.set(session.id, STA.cost.apply(session, STA.stint.apply(STA.handling.analyse(session, STA.stint.lapsFor(session, c, goal)), c, goal)));
     }
     const an = state.analysis.get(session.id);
     const sim = session.meta.sim, car = session.meta.car;
-    // What earlier sessions with this car say about each kind of change.
     const feelAll = STA.library.feel.all(), notes = STA.library.feel.get(session.id);
     const know = STA.learning.knowledge(state.summaries, state.setups, { sim, car }, STA.library.reasons.all(), feelAll), outcomes = know.stats;
-    // What the driver felt in this run, worked in with what the telemetry found.
     const merged = STA.feel.merge(an, notes);
-    // This session's best lap as a pace profile: where the lap time is spent.
     if (!an.pace) an.pace = STA.pace.profile(session, an.balance ? an.balance.gmax : null) || {};
     const pace = an.pace.t ? { shares: STA.pace.shares(an.pace), track: session.trackName, when: session.meta.recordedAt } : null;
     return { an, merged, notes, outcomes, know, pace, adv: STA.advisor.advise(merged, session.setup, { ideas: notes.ideas, pace, learned: know.links, lapEvidence: know.lapEvidence, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes }) };
   }
 
-  /* The three-run plan (plan.js): where this run stands, and the package carried over from this car's other tracks.
-     Worked out from the library records and setups only, so it is cheap and not cached. */
   function planFor(session) {
     if (!STA.plan || !session) return null;
     return { state: STA.plan.state(state.summaries, state.setups, session), settled: STA.plan.settled(state.summaries, state.setups, session) };
   }
 
-  /* Driving-technique analysis, cached per session. */
   function techFor(session) {
     if (!state.tech.has(session.id)) state.tech.set(session.id, STA.technique.analyse(session, analysisFor(session).an));
     return state.tech.get(session.id);
   }
 
-  /* The line (line.js): the active session first (its corners and frame), then the other loaded runs of the same sim, car
-     and track in driven order. Worked out only when a tab that shows it asks, and kept for that set of sessions. */
   function lineFor(session) {
     if (!STA.line || !session || !session.refLap || !session.corners || !session.corners.length || !session.ch.x) return null;
     const others = state.sessions.filter((x) => x !== session && x.meta.sim === session.meta.sim && STA.library.sameCar(x.meta.car, session.meta.car) && STA.library.sameTrack(x.trackName, session.trackName) && x.refLap && x.ch.x)
@@ -170,7 +142,6 @@
     if (!state.line.has(key)) {
       let out = null;
       try {
-        // The computed line (STA.line.ideal) is not worked out or shown: see the head of line.js for why.
         const ref = STA.line.reference(list);
         out = { ref, habits: STA.line.habits(session, ref), sessions: list, sid: session.id };
       } catch (e) { out = null; if (root.console) console.error(e); }
@@ -193,14 +164,10 @@
     el.innerHTML = '<span>' + U.esc(text) + '</span><span class="bar"><i style="width:' + Math.round(U.clamp(frac || 0, 0, 1) * 100) + '%"></i></span>';
   }
 
-  /* ---------- library ---------- */
-
   async function refreshLibrary() {
     state.setups = await STA.library.setups();
     state.summaries = await STA.library.sessions();
   }
-
-  /* ---------- import ---------- */
 
   const ext = (name) => (/\.([a-z0-9]+)$/i.exec(name) || [0, ''])[1].toLowerCase();
 
@@ -224,17 +191,13 @@
     }
     busy(null);
     await refreshLibrary();
-    // Someone who just added a file wants to see it, not the list of folders.
     if (added && state.tab === 'library' && !restoring) state.tab = 'compare';
     renderAll();
   }
 
-  /* ---------- folder library ---------- */
-
-  const fileKeys = new WeakMap(); // File -> index entry id, for files opened from the library
+  const fileKeys = new WeakMap();
   let restoring = false;
   const comboOf = (s) => STA.folders.comboKey({ sim: s.meta.sim, car: s.meta.car, track: s.trackName });
-  /* The index entry a file belongs to: opened from the library, or the same file dropped by hand. */
   function keyForFile(file) {
     if (!file) return null;
     if (fileKeys.has(file)) return fileKeys.get(file);
@@ -247,7 +210,6 @@
     state.lib.entries = await STA.folders.entries();
   }
 
-  /* Bring the index up to date. ask: allowed to show the browser's permission prompt (clicks only). */
   async function scanLib(ask, only, opts) {
     if (state.lib.busy) return;
     state.lib.busy = true;
@@ -263,15 +225,11 @@
     if (state.tab === 'library') STA.views.render();
   }
 
-  /* ---------- iRacing recorder ---------- */
-
-  /* The recorder says a run has just been saved: index it and, if wanted, open it. */
   async function runFinished() {
-    await new Promise((r) => setTimeout(r, 1500)); // let the sim finish closing the file
+    await new Promise((r) => setTimeout(r, 1500));
     if (!state.lib.folders.length) { const lmu = STA.recorder.state.status && STA.recorder.state.status.sim === 'lmu';
       say('info', 'A run was recorded. Add ' + (lmu ? 'the recorder\'s folder (Documents, "LMU live laps")' : 'your iRacing telemetry folder') + ' to the Library and new runs will open here by themselves.'); return; }
     const before = new Set(state.lib.entries.map((e) => e.id));
-    // The sim has closed the file, so it is safe to read even though it was written seconds ago.
     await scanLib(false, null, { includeFresh: true });
     const fresh = state.lib.entries.filter((e) => e.kind === 'run' && !e.error && !before.has(e.id)).sort((a, b) => (b.recordedAt || 0) - (a.recordedAt || 0))[0];
     if (!fresh) {
@@ -297,7 +255,7 @@
     ]));
     if (!cfg.on) return;
     if (!st.reachable) { box.appendChild(h('p', { class: 'rec-hint', text: 'Start "Start-iRacing-Recorder" or "Start-LMU-Recorder" from the app\'s recorder folder on this PC.' })); return; }
-    if (s.sim === 'lmu') { // records by itself; the one thing to ask for is to save now
+    if (s.sim === 'lmu') {
       box.appendChild(h('div', { class: 'rec-controls' }, [
         s.recording && s.laps > 0 ? h('button', { class: 'btn ghost small', type: 'button', text: 'Save laps now', title: 'Saves the laps recorded so far without waiting for the pits', onclick: () => act('finish') }) : null,
       ]));
@@ -323,7 +281,6 @@
     } catch (e) { if (!e || e.name !== 'AbortError') say('error', 'That folder could not be added: ' + (e && e.message ? e.message : e)); }
   }
 
-  /* Folder picked through the plain file dialog (browsers that cannot remember a folder). */
   async function addPickedFolder(fileList) {
     const f = await STA.folders.addPicked(fileList);
     if (!f) { say('warn', 'No .ibt, .duckdb, .lmulaps or .svm files in that folder. Choose the folder the sim saves its recordings in.'); return; }
@@ -340,14 +297,11 @@
     state.analysis.delete(id); state.tech.delete(id);
   }
 
-  /* Open a car and track combination from the library and put the view back the way it was left.
-     onlyEntry: open just that one recording instead. */
   async function openCombo(key, onlyEntry) {
     const runs = state.lib.entries.filter((e) => e.kind === 'run' && !e.error && STA.folders.comboKey(e) === key).sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
     if (!runs.length) return;
     const saved = onlyEntry ? null : STA.folders.resume.get(key), newest = runs[runs.length - 1];
     let want = onlyEntry ? [onlyEntry] : ((saved && saved.open) || []).filter((id) => runs.some((r) => r.id === id));
-    // A run recorded since last time is what the driver came back for.
     if (!onlyEntry && want.indexOf(newest.id) < 0 && (!want.length || !newest.sessionId)) want.push(newest.id);
     restoring = true;
     try {
@@ -376,7 +330,6 @@
     renderAll();
   }
 
-  /* Remember what is open and overlaid for the active car and track, so it can be restored later. */
   function saveResume() {
     if (restoring) return;
     const a = active();
@@ -409,7 +362,6 @@
     } finally { await db.close(); }
   }
 
-  /* A run saved by the LMU lap recorder while the session was still on. */
   async function loadLmuLive(file) {
     busy('Reading ' + file.name, 0.3);
     const s = STA.session.fromLmu(await STA.lmuLive.read(file), file);
@@ -439,20 +391,16 @@
     const dup = state.sessions.findIndex((s) => s.id === session.id);
     if (dup >= 0) state.sessions.splice(dup, 1);
     state.sessions.push(session);
-    // Kept in the order the runs were driven, earliest first, whatever order the files were added in.
     state.sessions.sort((a, b) => (a.meta.recordedAt || 0) - (b.meta.recordedAt || 0) || String(a.meta.fileName).localeCompare(String(b.meta.fileName)));
     state.analysis.delete(session.id); state.tech.delete(session.id);
     activate(session.id, true);
     for (const w of session.warnings) say('warn', session.meta.fileName + ': ' + w);
     for (const n of session.notes || []) say('info', session.meta.fileName + ': ' + n);
 
-    // Remember the setup and a summary so later visits can find "what was I running here?"
     const summary = STA.session.summaryOf(session);
-    // The summary also records how the car behaved, so the next session can be judged against it.
     if (session.refLap && session.bestLap) Object.assign(summary, STA.learning.snapshot(session, analysisFor(session).an, techFor(session)));
     await STA.library.saveSession(summary);
     if (session.setup) await STA.library.recordUse(session.setup, summary);
-    // The folder index remembers that this recording has been opened, and its best lap.
     if (session.meta.fileKey) {
       const e = await STA.folders.mark(session.meta.fileKey, { sessionId: session.id, bestLap: summary.bestLap || null, laps: summary.timedLaps || 0 });
       if (e) { const i = state.lib.entries.findIndex((x) => x.id === e.id); if (i >= 0) state.lib.entries[i] = e; }
@@ -463,16 +411,12 @@
   function activate(id, resetLaps) {
     state.activeId = id;
     const s = sessionById(id); if (!s) return;
-    // Switching session keeps the overlaid laps, so laps from different sessions can be compared.
-    // A new session starts with its fastest three laps overlaid (or as many as it has).
     if (resetLaps || !pick(state.A)) {
       clearLaps();
       showFastest(s, DEFAULT_LAPS);
       if (!state.overlay.length && s.laps[0]) addLap(id, s.laps[0].idx);
     }
   }
-
-  /* ---------- rail ---------- */
 
   function renderMessages() {
     const box = $('messages'); box.innerHTML = '';
@@ -485,8 +429,6 @@
     }
   }
 
-  /* The weather of a session or a stored summary, with a fallback for when there is none (or no weather module yet):
-     category 'unknown', label "Not recorded", no temperatures. The only place that decides this. */
   const WEATHER_FALLBACK = [{ key: 'dry', label: 'Dry' }, { key: 'wet', label: 'Wet' }, { key: 'drying', label: 'Wet to dry' }, { key: 'wetting', label: 'Dry to wet' }, { key: 'mixed', label: 'Mixed' }, { key: 'unknown', label: 'Not recorded' }];
   const weatherCategories = () => (STA.weather && Array.isArray(STA.weather.CATEGORIES) && STA.weather.CATEGORIES.length ? STA.weather.CATEGORIES : WEATHER_FALLBACK);
   function weatherOf(w) {
@@ -499,7 +441,7 @@
     return { known, category: known ? category : 'unknown', label, text, source: known && w.source ? String(w.source) : '' };
   }
   const weatherComparable = (a, b) => {
-    if (STA.weather && typeof STA.weather.comparable === 'function') { try { return !!STA.weather.comparable(a, b); } catch (e) { /* fall through */ } }
+    if (STA.weather && typeof STA.weather.comparable === 'function') { try { return !!STA.weather.comparable(a, b); } catch (e) { } }
     const x = weatherOf(a).category, y = weatherOf(b).category;
     return x === 'unknown' || y === 'unknown' || x === y;
   };
@@ -518,7 +460,6 @@
     const rail = box.closest('.rail'); if (rail) rail.classList.toggle('has-sessions', state.sessions.length > 0);
     if (!state.sessions.length) { box.appendChild(h('p', { class: 'empty', text: 'No telemetry loaded yet. Add a file above to see laps, the track map and setup advice.' })); return; }
     const many = state.sessions.length > 1, open = many && !!state.ui.stackOpen;
-    // The button says "Sessions · n", so the plain heading above the list would say it twice.
     const head = box.previousElementSibling; if (head && head.tagName === 'H2') head.hidden = many;
     let toggle = null;
     const setOpen = (v, focus) => { state.ui.stackOpen = v; renderSessions(); if (focus) { const b = $('session-list').querySelector('.stack-toggle'); if (b) b.focus(); } };
@@ -559,8 +500,6 @@
     box.appendChild(wrap);
   }
 
-  /* The lap list: every lap in the file with a tick box. "Show" picks the fastest few in one go;
-     ticking a lap adds it to or takes it off the overlay. */
   function renderLaps() {
     const box = $('lap-list'), s = active(); box.innerHTML = '';
     $('laps-of').textContent = s ? 'in ' + s.trackName : '';
@@ -568,7 +507,6 @@
     const best = s.bestLap ? s.bestLap.time : null, ref = refEntry();
     const ranked = rankedLaps(s), rank = new Map(ranked.map((l, i) => [l.idx, i + 1]));
     const mine = state.overlay.filter((e) => e.sid === s.id);
-    // Which "fastest n" the current pick matches, if any.
     const chosen = new Set(mine.map((e) => e.lap));
     const n = mine.length && mine.length <= ranked.length && ranked.slice(0, mine.length).every((l) => chosen.has(l.idx)) ? mine.length : null;
     const counts = [1, 2, 3, 5, 10].filter((k) => k < ranked.length).concat(ranked.length ? [ranked.length] : []);
@@ -578,7 +516,7 @@
         .concat(counts.map((k) => h('option', { value: k, selected: k === n, text: k === ranked.length ? 'all ' + k + (ranked.length > 1 ? ' laps' : ' lap') : 'fastest ' + k }))));
     const sortBy = state.lapSort === 'fast' ? 'fast' : 'order';
     const sortBtn = h('button', { class: 'link', type: 'button', text: sortBy === 'fast' ? 'In lap order' : 'Fastest first',
-      title: 'Sort the list ' + (sortBy === 'fast' ? 'in the order the laps were driven' : 'by lap time'), onclick: () => { state.lapSort = sortBy === 'fast' ? 'order' : 'fast'; try { localStorage.setItem('sta-lap-sort', state.lapSort); } catch (e) { /* storage may be off */ } renderLaps(); } });
+      title: 'Sort the list ' + (sortBy === 'fast' ? 'in the order the laps were driven' : 'by lap time'), onclick: () => { state.lapSort = sortBy === 'fast' ? 'order' : 'fast'; try { localStorage.setItem('sta-lap-sort', state.lapSort); } catch (e) { } renderLaps(); } });
     box.appendChild(h('div', { class: 'lap-tools' }, [
       h('label', { class: 'lap-count' }, ['Show ', countSel]),
       h('span', { class: 'lap-tools-end' }, [sortBtn,
@@ -589,7 +527,6 @@
     const rows = list.map((l) => {
       const e = findEntry(s.id, l.idx), isRef = !!e && e === ref, r = rank.get(l.idx);
       const status = !l.complete ? (l.note || 'partial') : l.pit ? 'pit lane' : !l.valid ? (l.note || 'not counted') : (l.note || '');
-      // Tow or traffic on the lap, first in the note column so it is not cut off; nothing for a clear or unknown lap.
       const busy = STA.traffic ? STA.traffic.text(l) : '', busyWhy = busy ? STA.traffic.detail(l) : '';
       const colour = e ? 'var(' + colourVarOf(e.slot) + ')' : null;
       return h('tr', { class: (l.complete && l.valid ? '' : 'dim') + (e ? ' picked' : ''), style: e ? 'box-shadow: inset 3px 0 0 ' + colour : null,
@@ -643,12 +580,6 @@
     if (tracks.size > 1) bar.appendChild(h('div', { class: 'lapwarn', text: 'These laps are from different tracks, so the comparison is not meaningful.' }));
   }
 
-  /* Only the tabs that have something to show:
-       Library                                   always
-       Lap comparison, Track map, Telemetry
-       tables, Driving technique                 once a session is open
-       Setup advice                              when that session has a setup
-       Baseline setup, Setups and differences    when at least one setup is known */
   function visibleTabs() {
     const s = active(), haveSetups = state.setups.length > 0;
     const show = { library: true, compare: !!s, map: !!s, tables: !!s, technique: !!s, advice: !!(s && s.setup), baseline: haveSetups, setups: haveSetups };
@@ -658,7 +589,6 @@
   function renderTabs() {
     const nav = $('tabs'); nav.innerHTML = '';
     const tabs = visibleTabs();
-    // The open tab has gone (the session was closed, or this one has no setup): fall back to one that is there.
     if (!tabs.some(([id]) => id === state.tab)) state.tab = active() && tabs.some(([id]) => id === 'compare') ? 'compare' : 'library';
     for (const [id, label] of tabs) {
       nav.appendChild(h('button', { class: 'tab' + (state.tab === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': state.tab === id ? 'true' : 'false', text: label,
@@ -668,21 +598,19 @@
 
   function renderAll() { renderTabs(); renderSessions(); renderLaps(); renderLapbar(); STA.views.render(); saveResume(); }
 
-  /* ---------- start ---------- */
-
   function applyTheme(t) {
     document.documentElement.dataset.theme = t;
     $('theme-toggle').textContent = t === 'dark' ? 'Light theme' : 'Dark theme';
-    try { localStorage.setItem('sta-theme', t); } catch (e) { /* preference just will not persist */ }
+    try { localStorage.setItem('sta-theme', t); } catch (e) { }
   }
 
   async function start() {
     let theme = 'dark';
-    try { theme = localStorage.getItem('sta-theme') || (root.matchMedia && root.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); } catch (e) { /* keep default */ }
-    try { state.speedUnit = localStorage.getItem('sta-speed') || 'kmh'; } catch (e) { /* keep default */ }
+    try { theme = localStorage.getItem('sta-theme') || (root.matchMedia && root.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'); } catch (e) { }
+    try { state.speedUnit = localStorage.getItem('sta-speed') || 'kmh'; } catch (e) { }
     applyTheme(theme);
     $('unit-speed').value = state.speedUnit;
-    $('unit-speed').addEventListener('change', (ev) => { state.speedUnit = ev.target.value; try { localStorage.setItem('sta-speed', state.speedUnit); } catch (e) { /* ignore */ } renderAll(); });
+    $('unit-speed').addEventListener('change', (ev) => { state.speedUnit = ev.target.value; try { localStorage.setItem('sta-speed', state.speedUnit); } catch (e) { } renderAll(); });
     $('theme-toggle').addEventListener('click', () => { applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); STA.views.render(); });
     $('pick-files').addEventListener('click', () => $('file-input').click());
     $('pick-folder').addEventListener('click', () => addFolder());
@@ -698,8 +626,6 @@
     if (STA.library.persistent === false) say('warn', 'This browser is not letting the page store data, so the setup library will only last until you close the tab. Use "Export library" in Setups and differences to keep it.');
     await refreshLib();
     renderAll();
-    // Pick up new recordings without being asked: now, and whenever the window is looked at again.
-    // No prompt is shown here; a folder that needs one waits for a click in the Library tab.
     if (state.lib.folders.length) scanLib(false);
     STA.recorder.on('change', renderRecorder);
     STA.recorder.on('finished', () => { runFinished(); });

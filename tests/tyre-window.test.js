@@ -1,4 +1,3 @@
-/* Which tyre temperature window a car gets: the driver's own, a published one for the car or class, or the general guide. */
 const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 const T = STA.tyres;

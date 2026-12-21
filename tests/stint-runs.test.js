@@ -1,9 +1,7 @@
-// conditions() splits laps into runs and records fuel and tyre state; spread() thins a list evenly.
 const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 
 const HZ = 10, LEN = 100;
-// Builds a synthetic session. spec[k] = { start, burn, ...lapFlags }. Fuel falls in a straight line over each lap.
 function build(spec, extra) {
   const n = spec.length * LEN;
   const fuel = new Float64Array(n);
@@ -46,21 +44,19 @@ test('a lap record carries the lap identity, flags and time through', () => {
 });
 
 test('a new run starts when fuel at the start of a lap is more than 0.5 above the previous lap end, and the lap count restarts at 1', () => {
-  // lap 3 starts at 60 after lap 2 ended at 46: refuelled
   const c = STA.stint.conditions(build([{ start: 50, burn: 2 }, { start: 48, burn: 2 }, { start: 60, burn: 2 }, { start: 58, burn: 2 }]));
   assert.deepStrictEqual(runs(c), [1, 1, 2, 2]);
   assert.deepStrictEqual(runLaps(c), [1, 2, 1, 2]);
 });
 
 test('a fuel rise of 0.5 or less does not start a new run', () => {
-  // previous lap ends at 48; next starts at 48.5 (rise of exactly 0.5)
   const c = STA.stint.conditions(build([{ start: 50, burn: 2 }, { start: 48.5, burn: 2 }]));
   assert.deepStrictEqual(runs(c), [1, 1]);
 });
 
 test('a new run starts on a lap that begins on pit road', () => {
   const s = build(steady(4));
-  s.ch.onPit[2 * LEN + HZ] = 1; // one second into lap 3
+  s.ch.onPit[2 * LEN + HZ] = 1;
   const c = STA.stint.conditions(s);
   assert.deepStrictEqual(runs(c), [1, 1, 2, 2]);
   assert.deepStrictEqual(runLaps(c), [1, 2, 1, 2]);
@@ -68,8 +64,8 @@ test('a new run starts on a lap that begins on pit road', () => {
 
 test('pit road only counts when the sample one second after the lap starts is above 0.5', () => {
   const s = build(steady(3));
-  s.ch.onPit[LEN + HZ] = 0.5; // not above 0.5
-  s.ch.onPit[LEN + HZ + 1] = 1; // wrong sample
+  s.ch.onPit[LEN + HZ] = 0.5;
+  s.ch.onPit[LEN + HZ + 1] = 1;
   assert.deepStrictEqual(runs(STA.stint.conditions(s)), [1, 1, 1]);
 });
 
@@ -88,27 +84,24 @@ test('a new run starts on the lap after a lap flagged as a pit lap', () => {
 });
 
 test('a break (reset) shortly after a lap starts begins a new run on that lap', () => {
-  const s = build(steady(4), { breaks: [LEN + 50] }); // inside lap 2, within 2 s of lap 3 start (220)
+  const s = build(steady(4), { breaks: [LEN + 50] });
   assert.deepStrictEqual(runs(STA.stint.conditions(s)), [1, 1, 2, 2]);
 });
 
 test('a break exactly two seconds after a lap starts is inside that lap\'s window, and counts once', () => {
   const s = build(steady(4), { breaks: [2 * LEN + 2 * HZ] });
   assert.deepStrictEqual(runs(STA.stint.conditions(s)), [1, 1, 2, 2]);
-  // one sample later it is outside lap 3's window, so only the next lap starts a run
   assert.deepStrictEqual(runs(STA.stint.conditions(build(steady(4), { breaks: [2 * LEN + 2 * HZ + 1] }))), [1, 1, 1, 2]);
 });
 
 test('a break at the previous lap start index does not count for the next lap, and a break before the session start is ignored', () => {
-  // break at 100 is the start of lap 2: it counts for lap 2 (0 < 100 <= 120) but not again for lap 3
   const c = STA.stint.conditions(build(steady(4), { breaks: [LEN] }));
   assert.deepStrictEqual(runs(c), [1, 2, 2, 2]);
-  // a break inside the first lap has no previous lap to follow, so lap 1 stays run 1
   assert.strictEqual(STA.stint.conditions(build(steady(1), { breaks: [5] }))[0].run, 1);
 });
 
 test('a break more than two seconds into a lap starts the new run on the following lap', () => {
-  const s = build(steady(4), { breaks: [LEN + 80] }); // 80 > 20 into lap 2
+  const s = build(steady(4), { breaks: [LEN + 80] });
   assert.deepStrictEqual(runs(STA.stint.conditions(s)), [1, 1, 2, 2]);
 });
 

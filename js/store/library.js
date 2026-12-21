@@ -1,24 +1,12 @@
-/* The library remembers setups and a short summary of each session between
-   visits. It lives in the browser (IndexedDB), on this computer only. Raw
-   telemetry is never stored; drop the file again to look at its traces.
-
-   Records
-     setup   : Setup + { usage: { sessions[], lastUsed, bestLap, laps }, tags: { simBaseline } , status }
-     session : summary from STA.session.summaryOf + { tendencies[] }
-
-   If IndexedDB is unavailable (private window, some file:// setups) the library
-   falls back to memory for the current visit and says so via `persistent`. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
   const U = STA.util;
 
-  // folders and files belong to the folder library (folders.js): watched folders and the index of what is in them.
   const DB_NAME = 'setup-telemetry-library', DB_VERSION = 2, STORES = ['setups', 'sessions', 'folders', 'files'];
 
   function memoryBackend() {
     const data = { setups: new Map(), sessions: new Map(), folders: new Map(), files: new Map() };
-    // Folder records hold a live folder handle, which must not be copied through JSON.
     const copy = (store, v) => (store === 'folders' ? Object.assign({}, v) : JSON.parse(JSON.stringify(v)));
     return {
       persistent: false,
@@ -63,7 +51,7 @@
   async function open(forceMemory) {
     if (backend && !forceMemory) return backend;
     if (!forceMemory && root.indexedDB) {
-      try { backend = await idbBackend(); return backend; } catch (e) { /* fall back below */ }
+      try { backend = await idbBackend(); return backend; } catch (e) { }
     }
     backend = memoryBackend();
     return backend;
@@ -71,7 +59,6 @@
 
   const strip = (setup) => { const c = Object.assign({}, setup); return c; };
 
-  /* Save a setup. An existing record with the same id keeps its name, tags and usage. */
   async function saveSetup(setup, extra) {
     const b = await open();
     const old = await b.get('setups', setup.id);
@@ -86,7 +73,6 @@
     return rec;
   }
 
-  /* Note that a setup was driven in a session. */
   async function recordUse(setup, summary) {
     const rec = await saveSetup(setup);
     const u = rec.usage;
@@ -141,15 +127,13 @@
   }
   async function clearAll() { const b = await open(); await b.clear('setups'); await b.clear('sessions'); blocked.clear(); reasons.clear(); feel.clear(); }
 
-  /* What the driver has said about a setup change: what it was for, and their own verdict.
-     Keyed by the session the change led into, then by the change ("role|axle|dir"). */
   let reasonsMem = null;
   function reasonsAll() {
     if (reasonsMem) return reasonsMem;
     try { reasonsMem = JSON.parse(root.localStorage.getItem('sta-reasons') || '{}') || {}; } catch (e) { reasonsMem = {}; }
     return reasonsMem;
   }
-  function reasonsSave() { try { root.localStorage.setItem('sta-reasons', JSON.stringify(reasonsAll())); } catch (e) { /* memory only */ } }
+  function reasonsSave() { try { root.localStorage.setItem('sta-reasons', JSON.stringify(reasonsAll())); } catch (e) { } }
   const reasons = {
     all: () => reasonsAll(),
     get: (sessionId, key) => (reasonsAll()[sessionId] || {})[key] || {},
@@ -164,15 +148,13 @@
     clear: () => { reasonsMem = {}; reasonsSave(); },
   };
 
-  /* What the driver felt in a run and the changes they want to try (see analysis/feel.js).
-     Keyed by session: { felt: [{ kind, phase, band, axle, amount }], ideas: [{ role, axle, dir, for }] }. */
   let feelMem = null;
   function feelAll() {
     if (feelMem) return feelMem;
     try { feelMem = JSON.parse(root.localStorage.getItem('sta-feel') || '{}') || {}; } catch (e) { feelMem = {}; }
     return feelMem;
   }
-  function feelSave() { try { root.localStorage.setItem('sta-feel', JSON.stringify(feelAll())); } catch (e) { /* memory only */ } }
+  function feelSave() { try { root.localStorage.setItem('sta-feel', JSON.stringify(feelAll())); } catch (e) { } }
   const sameFelt = (a, b) => a.kind === b.kind && (a.phase || '') === (b.phase || '') && (a.band || '') === (b.band || '') && (a.axle || '') === (b.axle || '');
   const sameIdea = (a, b) => a.role === b.role && (a.axle || '') === (b.axle || '');
   const feel = {
@@ -183,7 +165,6 @@
       if (n.felt.length || n.ideas.length) feelAll()[sessionId] = Object.assign(n, { at: Date.now() }); else delete feelAll()[sessionId];
       feelSave();
     },
-    // One of each: a new note about the same thing replaces the old one ("good" clears the complaints, and the other way round).
     addFelt: (sessionId, x) => {
       const n = feel.get(sessionId);
       n.felt = n.felt.filter((y) => !sameFelt(x, y) && !(x.kind === 'good') && !(y.kind === 'good'));
@@ -196,20 +177,14 @@
     clear: () => { feelMem = {}; feelSave(); },
   };
 
-  /* Changes the driver has marked as "not possible on this car", per sim and car.
-     Small, so it lives in localStorage; falls back to memory if that is unavailable. */
   let blockedMem = null;
   function blockedAll() {
     if (blockedMem) return blockedMem;
     try { blockedMem = JSON.parse(root.localStorage.getItem('sta-blocked') || '{}') || {}; } catch (e) { blockedMem = {}; }
     return blockedMem;
   }
-  function blockedSave() { try { root.localStorage.setItem('sta-blocked', JSON.stringify(blockedMem)); } catch (e) { /* kept for this visit only */ } }
+  function blockedSave() { try { root.localStorage.setItem('sta-blocked', JSON.stringify(blockedMem)); } catch (e) { } }
   const carKey = (sim, car) => sim + '|' + U.slug(car);
-  // Entries per car are either a string "role|axle|dir" (a change ruled out altogether) or an
-  // object { paramId, dir, num, raw, label } (a setting that cannot go past a value). With
-  // `when: { paramId, num, raw }` the limit holds only at that value of another setting
-  // (a linked limit, see car-limits.js); several of those can exist for one setting.
   const entries = (sim, car) => blockedAll()[carKey(sim, car)] || [];
   const put = (sim, car, list) => { blockedAll()[carKey(sim, car)] = list; blockedSave(); };
   const blocked = {
@@ -220,7 +195,6 @@
     clear: () => { blockedMem = {}; blockedSave(); },
   };
   const isLimit = (e) => e && typeof e === 'object' && e.paramId && (e.dir === '+' || e.dir === '-');
-  // { contest: "role|axle|dir", reason, at }: a suggested change the driver contested, and why.
   const isContest = (e) => e && typeof e === 'object' && typeof e.contest === 'string';
   const contested = {
     list: (sim, car) => entries(sim, car).filter(isContest),
@@ -231,13 +205,11 @@
   const sameLimit = (a, b) => a.paramId === b.paramId && a.dir === b.dir && (a.when ? !!b.when && Math.abs(a.when.num - b.when.num) < 0.01 : !b.when);
   const limits = {
     list: (sim, car) => entries(sim, car).filter(isLimit),
-    // Flat limits by "paramId|dir"; linked ones ride along as map.points.
     map: (sim, car) => { const all = entries(sim, car).filter(isLimit), m = new Map(all.filter((e) => !e.when).map((e) => [e.paramId + '|' + e.dir, e])); m.points = all.filter((e) => e.when); return m; },
     add: (sim, car, e) => put(sim, car, entries(sim, car).filter((x) => !(isLimit(x) && sameLimit(x, e))).concat(e)),
     remove: (sim, car, paramId, dir, whenNum) => put(sim, car, entries(sim, car).filter((x) => !(isLimit(x) && sameLimit(x, { paramId, dir, when: whenNum == null ? null : { num: whenNum } })))),
   };
 
-  // { tyreWindow: { lo, hi }, at }: the tyre temperature window the driver set for the car.
   const isWindow = (e) => e && typeof e === 'object' && e.tyreWindow && typeof e.tyreWindow === 'object';
   const tyreWindow = {
     get: (sim, car) => { const e = entries(sim, car).find(isWindow); return e ? { lo: e.tyreWindow.lo, hi: e.tyreWindow.hi, at: e.at } : null; },

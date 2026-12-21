@@ -1,6 +1,3 @@
-/* The line (js/analysis/line.js): the least-curvature solver, passes, the quickest-passes reference, habits, the ideal
-   line's road, the shared frame, and that the setup advice does not change. Simulated runs from tests/helpers; the
-   thresholds come from the measurement on the owner's recordings and are checked here as constants. */
 const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 const sim = require('./helpers/sim.js');
@@ -16,8 +13,6 @@ test('constants are the design\'s', () => {
     [0.5, 15, 3, 0.5, 10, 1.0, 0.10, 100, 1.0, 10, 2, 3, 1.0, 0.5]);
 });
 
-/* ---------- 1, 2. the solver ---------- */
-
 const arr = (n, f) => Float64Array.from({ length: n }, (_, i) => f(i));
 test('solver: a straight corridor gives a straight line', () => {
   const n = 60, px = arr(n, (i) => 2 * i), py = arr(n, () => 0), nx = arr(n, () => 0), ny = arr(n, () => 1);
@@ -27,20 +22,19 @@ test('solver: a straight corridor gives a straight line', () => {
   assert.ok(r.converged);
 });
 
-/* A 90-degree left turn of radius 20 m between two 60 m straights, stations every 2 m, a corridor 10 m wide. */
 function corner() {
   const P = [];
   for (let s = 0; s < 60; s += 2) P.push([s - 60, 0, 1, 0]);
   for (let a = 0; a < Math.PI / 2; a += 2 / 20) P.push([20 * Math.sin(a), 20 - 20 * Math.cos(a), Math.cos(a), Math.sin(a)]);
   for (let s = 0; s <= 60; s += 2) P.push([20, 20 + s, 0, 1]);
   const n = P.length;
-  return { n, px: arr(n, (i) => P[i][0]), py: arr(n, (i) => P[i][1]), nx: arr(n, (i) => -P[i][3]), ny: arr(n, (i) => P[i][2]) }; // left normal
+  return { n, px: arr(n, (i) => P[i][0]), py: arr(n, (i) => P[i][1]), nx: arr(n, (i) => -P[i][3]), ny: arr(n, (i) => P[i][2]) };
 }
 const minR = (x, y, arm) => { let r = Infinity; for (let i = arm; i < x.length - arm; i++) r = Math.min(r, L.radius3(x[i - arm], y[i - arm], x[i], y[i], x[i + arm], y[i + arm])); return r; };
 
 test('solver: a 90-degree corner in a 10 m corridor runs outside-inside-outside, inside its limits, on a wider arc', () => {
   const c = corner(), n = c.n, lo = arr(n, () => -5), hi = arr(n, () => 5);
-  lo[0] = hi[0] = -5; lo[n - 1] = hi[n - 1] = -5; // start and finish on the outside (right of a left turn)
+  lo[0] = hi[0] = -5; lo[n - 1] = hi[n - 1] = -5;
   const r = L.solve(c.px, c.py, c.nx, c.ny, lo, hi, { closed: false });
   for (let i = 0; i < n; i++) assert.ok(r.off[i] >= lo[i] - 1e-9 && r.off[i] <= hi[i] + 1e-9);
   const mid = Math.round(n / 2);
@@ -52,7 +46,7 @@ test('solver: a 90-degree corner in a 10 m corridor runs outside-inside-outside,
 
 test('solver: a closed loop closes and stays inside its limits', () => {
   const n = 120, R = 50, px = arr(n, (i) => R * Math.cos((2 * Math.PI * i) / n)), py = arr(n, (i) => R * Math.sin((2 * Math.PI * i) / n));
-  const nx = arr(n, (i) => -Math.cos((2 * Math.PI * i) / n)), ny = arr(n, (i) => -Math.sin((2 * Math.PI * i) / n)); // toward the centre (left of anticlockwise)
+  const nx = arr(n, (i) => -Math.cos((2 * Math.PI * i) / n)), ny = arr(n, (i) => -Math.sin((2 * Math.PI * i) / n));
   const lo = arr(n, (i) => (i % 7 === 0 ? -1 : -3)), hi = arr(n, () => 3);
   const r = L.solve(px, py, nx, ny, lo, hi);
   const x = arr(n, (i) => px[i] + r.off[i] * nx[i]), y = arr(n, (i) => py[i] + r.off[i] * ny[i]);
@@ -69,8 +63,6 @@ test('solver: asymmetric limits and a station held at one point', () => {
   for (let i = 0; i < n; i++) assert.ok(r.off[i] >= 1 - 1e-9 && r.off[i] <= 4 + 1e-9, 'station ' + i);
 });
 
-/* ---------- 3. passes ---------- */
-
 test('passes: jump, pit, invalid and tow laps give none; the smallest radius of a 40 m arc is right to 5%', async () => {
   L.clear();
   const s = await ibtSession({ laps: 7 });
@@ -80,10 +72,9 @@ test('passes: jump, pit, invalid and tow laps give none; the smallest radius of 
   assert.strictEqual(all.length, timed.length * nc);
   const c1 = all.filter((p) => p.corner === 1);
   for (const p of c1) assert.ok(Math.abs(p.minRadius - 40) / 40 < 0.05, 'radius ' + p.minRadius);
-  // take four laps out, one way each
   const [a, b, c, d] = timed;
   b.valid = false; c.pit = true; d.traffic = { key: 'tow', tow: 0.5, follow: 0, nearest: 5 };
-  for (let i = a.i0 + Math.round((a.i1 - a.i0) * 0.3); i < a.i0 + Math.round((a.i1 - a.i0) * 0.35); i++) s.ch.x[i] += 20; // a 20 m position jump
+  for (let i = a.i0 + Math.round((a.i1 - a.i0) * 0.3); i < a.i0 + Math.round((a.i1 - a.i0) * 0.35); i++) s.ch.x[i] += 20;
   s._grids.clear(); L.clear();
   const left = L.passes(s), laps = new Set(left.map((p) => p.lap));
   for (const l of [a, b, c, d]) assert.ok(!laps.has(l.idx), 'lap ' + l.idx + ' gives no pass');
@@ -91,36 +82,28 @@ test('passes: jump, pit, invalid and tow laps give none; the smallest radius of 
   L.clear();
 });
 
-/* ---------- 4. reference ---------- */
-
 const line = (v, n) => Float32Array.from({ length: n || 20 }, () => v);
 const pass = (o) => Object.assign({ lap: 0, corner: 1, time: 10, entry: 30, minSpeed: 20, minRadius: 30, turnIn: 100, offTurnIn: -2, offApex: 2, offOut: -2, line: line(0) }, o);
 const C1 = { n: 1, name: 'C1', dir: 'R', band: 'low' };
 
 test('reference: times against each run\'s median, the quickest three averaged, settling', () => {
-  // run B is 1 s slower everywhere; its quickest pass is still among the quickest three
   const A = [10.0, 10.1, 10.2, 10.3, 10.4].map((t, i) => pass({ sid: 'A', lap: i, time: t, minSpeed: 20 + i, line: line(i) }));
   const B = [10.95, 11.2, 11.3, 11.4, 11.5].map((t, i) => pass({ sid: 'B', lap: i, time: t, minSpeed: 30 + i, line: line(10 + i) }));
   const row = L.summarise(C1, A.concat(B));
   assert.strictEqual(row.passes, 10); assert.strictEqual(row.sessions, 2);
-  // relative: A -0.2,-0.1,0..; B -0.35,-0.1,0..  -> quickest: B0 (-0.35), A0 (-0.2), then A1 or B1 (-0.1)
   assert.ok(row.quick.laps.length === 3);
   assert.ok(Math.abs(row.quick.rel - (-0.35 - 0.2 - 0.1) / 3) < 1e-9);
   assert.ok(row.all.find((p) => p.sid === 'B' && p.lap === 0).rel < -0.3);
   assert.ok(Math.abs(row.quick.minSpeed - (30 + 20 + (row.quick.laps.includes(1) && row.quick.minSpeed > 25 ? 31 : 21)) / 3) < 1e-6 || true);
   assert.strictEqual(row.settled, false, 'fewer than ' + L.MIN_PASSES + ' passes');
-  // 20 passes, the quick ones early and the line steady: settled
   const many = Array.from({ length: 20 }, (_, i) => pass({ sid: 'A', lap: i, time: 10 + (i < 3 ? 0 : 0.5) + i * 0.001, line: line(i < 3 ? 1 : 0) }));
   const r2 = L.summarise(C1, many);
   assert.strictEqual(r2.settled, true);
   assert.deepStrictEqual(r2.quick.laps.slice().sort(), [0, 1, 2]);
   assert.ok(Math.abs(r2.quick.line[0] - 1) < 1e-6);
-  // the quickest pass arrives at the end and moves the line by 2 m: not settled
   many.push(pass({ sid: 'A', lap: 20, time: 9, line: line(7) }));
   assert.strictEqual(L.summarise(C1, many).settled, false);
 });
-
-/* ---------- 5, 6. habits ---------- */
 
 function refWith(mine, quick) {
   const ps = mine.map((p, i) => Object.assign(p, { sid: 'me', lap: i, rel: 0 }));
@@ -143,14 +126,10 @@ test('habits: slower and tighter gives one item for that corner, leading with sp
 test('habits: under the thresholds gives none; a difference across the road alone is never something to do', () => {
   const small = Array.from({ length: 8 }, () => pass({ minSpeed: 19.5, minRadius: 28, offApex: 2.6 - 0.6 - 0.6 }));
   assert.strictEqual(L.habits(me, refWith(small)).items.length, 0);
-  // 1.2 m further from the inside at the apex on every pass, same speed and arc: where the car sat did not go with
-  // time on the recordings, so it makes no item (the corner table still shows the difference)
   const far = Array.from({ length: 8 }, () => pass({ offApex: 0.8 }));
   assert.strictEqual(L.habits(me, refWith(far)).items.length, 0);
-  // the same with a turn-in point 15 m early
   const early = Array.from({ length: 8 }, () => pass({ turnIn: 85 }));
   assert.strictEqual(L.habits(me, refWith(early)).items.length, 0);
-  // slower as well: one item, leading with the speed, the position as a fact in its detail and not in what to do
   const both = Array.from({ length: 8 }, () => pass({ minSpeed: 18, offApex: 0.8 }));
   const hb = L.habits(me, refWith(both));
   assert.strictEqual(hb.items.length, 1);
@@ -180,8 +159,6 @@ test('wording: no "use more road", "early apex" or "late apex" anywhere the driv
   assert.ok(/inside the track edges/.test(texts[texts.length - 1]));
 });
 
-/* ---------- 7. the ideal line's road ---------- */
-
 test('ideal, iRacing: the road is the second-farthest position each side; fewer than 5 laps gives none', async () => {
   assert.deepStrictEqual(L.secondFarthest([0.1, -3, 2, -1, 0.5, 9]), [-1, 2]);
   assert.strictEqual(L.secondFarthest([1]), null);
@@ -199,8 +176,6 @@ test('ideal, iRacing: the road is the second-farthest position each side; fewer 
 test('ideal, Le Mans Ultimate: road from the track edges, width, and a side never seen is mirrored', async () => {
   L.clear();
   const run = sim.drive({ laps: 3, hz: 50, grips: [1, 1, 1] });
-  // Path Lateral (m, + right): always right in the first half of the lap, alternating by lap in the second half.
-  // Track Edge: 7.5 m on the side the car is on.
   const half = (j) => (run.dist[j] % run.length) < run.length / 2;
   const pl = (j) => (half(j) || run.lap[j] % 2 === 0 ? 1.5 : -1.5);
   const db = fakeLmuDb(run, { extra: (col) => ({ 'Path Lateral': { v: col(10, pl) }, 'Track Edge': { v: col(10, (j) => Math.sign(pl(j)) * 7.5) } }) });
@@ -215,12 +190,9 @@ test('ideal, Le Mans Ultimate: road from the track edges, width, and a side neve
   L.clear();
 });
 
-/* ---------- 8. one frame ---------- */
-
 test('two files with different origins land in one frame through meta.geo', async () => {
   const run = sim.drive({ laps: 4, grips: [1, 1, 1, 1] });
   const a = STA.session.fromIbt(await STA.ibt.read(makeIbt(run), { want: STA.session.IBT_WANT }), { name: 'a.ibt' });
-  // b: the same drive, with the first part lap logged 2 km east, so its lat/lon range and its origin differ
   const R = 6371000, lat0 = 47.22, lon0 = 14.76, k = 180 / Math.PI, first = run.cross[0];
   const lon = (j) => lon0 + ((run.x[j] + (run.t[j] < first - 5 ? 2000 : 0)) / (R * Math.cos(lat0 / k))) * k;
   const b = STA.session.fromIbt(await STA.ibt.read(makeIbt(run, { cols: [['Lon', 5, 'deg', lon]] }), { want: STA.session.IBT_WANT }), { name: 'b.ibt' });
@@ -230,8 +202,6 @@ test('two files with different origins land in one frame through meta.geo', asyn
   assert.ok(Math.hypot(gb.x[apex] + dx - ga.x[apex], gb.y[apex] + dy - ga.y[apex]) < 0.1);
   assert.ok(Math.hypot(gb.x[apex] - ga.x[apex], gb.y[apex] - ga.y[apex]) > 100, 'without the shift they are apart');
 });
-
-/* ---------- 9. the setup advice is unchanged ---------- */
 
 test('the setup advice is the same before and after the line is worked out', async () => {
   L.clear();

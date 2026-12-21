@@ -1,25 +1,9 @@
 #!/usr/bin/env node
-/* Replays a folder of iRacing recordings in the order they were driven, the way the app would have seen them, and
-   scores the advice against the stopwatch. A development tool: it changes nothing and no recording goes into the
-   repository.
-
-     node tools/replay.js <folder with .ibt files> "<file-name prefix>" ["<substring>"]
-     e.g. node tools/replay.js /path/to/telemetry raygr22 tsukuba
-
-   For each run with a timed lap it prints what changed in the setup since the run before at that track and what the
-   lap did; each change against the advice given after the run before (ADVISED, OPPOSITE, or not in the advice); the
-   findings, the gearing reading and the advice with its tags; and what was left out on the lap record. It ends with
-   a SCORE table: every change the driver made, by whether it was advised, and by whether the next laps were quicker
-   ("paid": typical lap and best lap both quicker than the run before), slower ("cost") or mixed.
-
-   Read the score with care: a driver who is learning a track gets quicker whatever is changed, so most changes
-   "pay". It is for comparing two versions of the advice on the same recordings, not for proving a setup change. */
 const fs = require('fs'), path = require('path');
 const STA = require(path.join(__dirname, '..', 'tests', 'helpers', 'load.js'));
 const DIR = process.argv[2];
 if (!DIR || !process.argv[3]) { console.error('usage: node tools/replay.js <folder> "<file-name prefix>" ["<substring>"]'); process.exit(2); }
 async function ibt(f) { const buf = fs.readFileSync(f); const raw = await STA.ibt.read(buf, { want: STA.session.IBT_WANT }); return STA.session.fromIbt(raw, { name: path.basename(f) }); }
-// iRacing names a file "<car>_<track> <date> <time>.ibt": the last 23 characters sort by when it was recorded.
 const files = (prefix) => fs.readdirSync(DIR).filter((n) => n.startsWith(prefix) && n.endsWith('.ibt')).sort((a, b) => a.slice(-23).localeCompare(b.slice(-23))).map((n) => path.join(DIR, n));
 const U = STA.util, AD = STA.advisor, L = STA.learning;
 const prefix = process.argv[3], only = process.argv[4] || '';
@@ -34,7 +18,6 @@ const analysisFor = (s, goal) => { const c = STA.stint.compare(s); const g = goa
     const an = analysisFor(s), tech = STA.technique.analyse(s, an);
     const summary = Object.assign(STA.session.summaryOf(s), L.snapshot(s, an, tech));
     if (!setups.some((x) => x.id === s.setup.id)) setups.push(s.setup);
-    // what changed since the previous run at this track, and what the lap did
     let line = '';
     if (prev) {
       const ch = L.changesBetween(prev.setup, s.setup), raw = STA.setup.diff ? STA.setup.diff(prev.setup, s.setup) : [];
@@ -42,14 +25,11 @@ const analysisFor = (s, goal) => { const c = STA.stint.compare(s); const g = goa
       line = '   CHANGED since last run: ' + (ch.length ? ch.map((c) => c.title + ' (' + c.from + ' -> ' + c.to + ')').join('; ') : 'nothing the app judges')
         + '\n   raw differences: ' + (prev.setup.params.filter((p) => !p.derived).map((p) => { const q = s.setup.params.find((x) => x.id === p.id); return q && q.raw !== p.raw ? p.id.split('/').slice(-2).join('/') + ' ' + p.raw + ' -> ' + q.raw : null; }).filter(Boolean).join('; ') || 'none')
         + '\n   LAP: median ' + j.lap.before.toFixed(3) + ' -> ' + j.lap.after.toFixed(3) + ' (' + (j.lap.rel * 100).toFixed(2) + '%, fuel-adjusted ' + (j.lap.fair * 100).toFixed(2) + '%, floor ' + (j.lap.noise * 100).toFixed(2) + '%) = ' + j.lap.word.toUpperCase() + ' | best ' + prev.summary.bestLap.toFixed(3) + ' -> ' + summary.bestLap.toFixed(3) + ' | fuel ' + prev.summary.fuelAvg + ' -> ' + summary.fuelAvg + ' L';
-      // was each change what the app advised after the previous run?
       const verdicts = ch.map((c) => { const same = prev.adv.suggestions.find((x) => x.blockKey === c.key), opp = prev.adv.suggestions.find((x) => x.role === c.role && (x.axle || null) === (c.axle || null) && x.dir !== c.dir); return c.title + ': ' + (same ? 'ADVISED (rank ' + same.rank + ')' : opp ? 'OPPOSITE of advice (rank ' + opp.rank + ': ' + opp.title + ')' : 'not in the advice'); });
       if (ch.length) line += '\n   against the advice given after the last run: ' + verdicts.join(' | ');
-      // score: was the advice on the side of the stopwatch? "paid" = typical lap and best lap both quicker than the run before; "cost" = both slower
       const result = summary.medianLap < prev.summary.medianLap && summary.bestLap < prev.summary.bestLap ? 'paid' : summary.medianLap > prev.summary.medianLap && summary.bestLap > prev.summary.bestLap ? 'cost' : 'mixed';
       for (const c of ch) { const same = prev.adv.suggestions.find((x) => x.blockKey === c.key), opp = prev.adv.suggestions.find((x) => x.role === c.role && (x.axle || null) === (c.axle || null) && x.dir !== c.dir);
         const k = (same ? 'advised' : opp ? 'opposite' + (opp.lapInside ? '(tagged as against your direction)' : opp.undo ? '(take-back)' : opp.lapProven ? '(lap record)' : '') : 'none') + ' / ' + result; score[k] = (score[k] || 0) + 1; }
-      // and the take-backs / holds offered after the previous run for settings the driver had just moved
       tb += prev.adv.suggestions.filter((x) => x.undo).length;
     }
     summaries.push(summary);

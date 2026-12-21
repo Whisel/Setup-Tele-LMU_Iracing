@@ -27,7 +27,6 @@ test('height is kept from iRacing altitude and from the LMU lap recorder, and is
   assert.strictEqual(duck.ch.z, undefined);
   assert.strictEqual(STA.view3d.sceneOf(STA.session.lapGrid(duck, duck.refLap)).z, null, 'drawn flat');
 
-  // a level track counts as flat too
   const level = await ibtSession({});
   assert.strictEqual(V.sceneOf(STA.session.lapGrid(level, level.refLap)).z, null);
 });
@@ -41,7 +40,6 @@ test('the camera: the target is in the middle, east is to the right looking nort
   V.project(cam, 100, 50, 40, p); assert.ok(p[1] < 300 - 10, 'higher is further up the screen');
   V.project(cam, 100, 150, 0, p); assert.ok(p[1] < 300, 'further north is further up the screen');
   assert.strictEqual(V.project(cam, 100, -1000, 0, p), false, 'behind the camera');
-  // from above, north is up and east is right: the same as the flat map
   const top = V.camera(Object.assign({}, view, { pitch: V.PITCH_MAX }), 800, 600);
   V.project(top, 100, 150, 0, p); assert.ok(Math.abs(p[0] - 400) < 2 && p[1] < 300 - 50);
   V.project(top, 150, 50, 0, p); assert.ok(p[0] > 400 + 50 && Math.abs(p[1] - 300) < 2);

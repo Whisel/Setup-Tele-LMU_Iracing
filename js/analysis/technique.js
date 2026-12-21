@@ -1,15 +1,3 @@
-/* Driving technique: what the driver can change, as opposed to the car.
-
-   Two parts.
-   1. Measured from the laps: where the driver's own best sections add up to a
-      faster lap, which corners vary most from lap to lap, coasting, how the
-      brake is applied and released, and how the throttle is picked up.
-   2. For every handling finding, the usual ways to drive around it. These are
-      what to try when a setup change did not do what was expected, or when the
-      car has no setting left to move.
-
-   Thresholds are general rules of thumb. Each item carries its evidence and a
-   confidence so it can be weighed, not followed blindly. */
 (function (root) {
   'use strict';
   const STA = (root.STA = root.STA || {});
@@ -18,32 +6,27 @@
   const sec = (v) => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)) + ' s';
   const kmh = (ms) => ms * 3.6;
 
-  /* Laps close enough to the best to say something about the driving. */
   function pickLaps(session) {
     const timed = session.laps.filter((l) => l.complete && l.valid).sort((a, b) => a.time - b.time);
     if (!timed.length) return [];
     return timed.filter((l) => l.time <= timed[0].time * 1.05).slice(0, 12).sort((a, b) => a.idx - b.idx);
   }
 
-  /* One section per corner: from half-way down the straight before it to half-way down the one after. */
   function sections(corners, n) {
     return corners.map((c, k) => ({
       c, a: k === 0 ? 0 : Math.round((corners[k - 1].b + c.a) / 2), b: k === corners.length - 1 ? n - 1 : Math.round((c.b + corners[k + 1].a) / 2),
     }));
   }
 
-  /* Pedal work through one section of one lap. */
   function drive(g, sct, prevEnd) {
     const c = sct.c, st = S().cornerStats(g, c, prevEnd), dt = (i) => g.t[i] - g.t[i - 1];
     const o = { time: g.t[sct.b] - g.t[sct.a], min: st.min, dMin: st.dMin, brakeAt: st.brakeAt, throttleAt: st.throttleAt, peak: st.maxBrake,
       ramp: null, release: null, overlap: null, coast: 0, pickup: null, feed: null, heavy: false };
-    // Brake application: from first touch to 90% of this stop's peak.
     let on = -1;
     if (st.brakeAt != null) on = Math.min(g.n - 1, Math.max(0, Math.round(st.brakeAt / g.step)));
     if (on >= 0 && st.maxBrake > 0.3) {
       o.heavy = st.maxBrake >= 0.6 && kmh(g.speed[on] - st.min) >= 40;
       for (let i = on; i <= st.iMin; i++) if (g.brake[i] >= 0.9 * st.maxBrake) { o.ramp = g.t[i] - g.t[on]; break; }
-      // Release: last point the brake is on, measured against where the corner's side load starts.
       let rel = -1, half = -1;
       for (let i = Math.min(g.n - 1, st.iMin + Math.round(30 / g.step)); i >= on; i--) {
         if (rel < 0 && g.brake[i] > 0.05) rel = i;
@@ -51,15 +34,13 @@
       }
       if (rel >= 0) { o.overlap = g.d[rel] - g.d[c.a]; if (half >= 0) o.release = g.t[rel] - g.t[half]; }
     }
-    // Throttle pick-up: the first time it comes back on after the driver has been fully off it.
     let off = -1, pick = -1;
     const lookTo = Math.min(sct.b, st.iMin + Math.round(30 / g.step));
     for (let i = on >= 0 ? on : sct.a; i <= lookTo; i++) if (g.throttle[i] < 0.1) { off = i; break; }
     if (off >= 0) for (let i = off; i <= sct.b; i++) if (g.throttle[i] > 0.15 && g.brake[i] < 0.05) { pick = i; break; }
-    // Coasting: neither pedal, at speed, from the start of the section until the throttle is back on.
     for (let i = sct.a + 1, end = pick >= 0 ? pick : sct.b; i <= end; i++) if (g.throttle[i] < 0.05 && g.brake[i] < 0.05 && g.speed[i] > 12) o.coast += dt(i);
     if (pick >= 0) {
-      o.pickup = g.d[pick] - st.dMin; // negative = before the slowest point
+      o.pickup = g.d[pick] - st.dMin;
       for (let i = pick; i <= sct.b; i++) if (g.throttle[i] > 0.95) { o.feed = g.t[i] - g.t[pick]; break; }
     }
     return o;
@@ -76,14 +57,12 @@
     const scts = sections(corners, grids[0].n);
     out.laps = laps.map((l) => l.num);
     const lapWord = laps.length === 1 ? '1 lap' : laps.length + ' laps';
-    // D[lap][section]
     const D = grids.map((g) => scts.map((sct, k) => drive(g, sct, k > 0 ? corners[k - 1].b : null)));
     const best = laps.reduce((a, l, i) => (l.time < laps[a].time ? i : a), 0);
     const half = Math.max(1, Math.ceil(laps.length / 2));
     const name = (k) => corners[k].name;
     const med = (k, f) => { const a = D.map((row) => f(row[k])).filter((v) => v != null && v === v); return a.length ? U.median(a) : null; };
 
-    /* ---------- 1. your own best sections ---------- */
     if (laps.length >= 2) {
       const mins = scts.map((_, k) => D.reduce((a, row, i) => (row[k].time < D[a][k].time ? i : a), 0));
       const ideal = mins.reduce((s, li, k) => s + D[li][k].time, 0), bestSum = D[best].reduce((s, o) => s + o.time, 0);
@@ -109,7 +88,6 @@
       }
     }
 
-    /* ---------- 2. repeatability ---------- */
     if (laps.length >= 3) {
       const spread = scts.map((_, k) => ({ k, sd: U.std(D.map((row) => row[k].time)) })).sort((a, b) => b.sd - a.sd);
       const lapSd = U.std(laps.map((l) => l.time));
@@ -124,7 +102,6 @@
       });
     }
 
-    /* ---------- 3. coasting ---------- */
     {
       const perLap = D.map((row) => row.reduce((s, o) => s + o.coast, 0)), coast = U.median(perLap), share = coast / laps[best].time;
       out.metrics.coast = +share.toFixed(4);
@@ -138,7 +115,6 @@
       });
     }
 
-    /* ---------- 4. brake application and release ---------- */
     {
       const stops = scts.map((_, k) => k).filter((k) => D.filter((row) => row[k].heavy).length >= half);
       const ramps = stops.map((k) => ({ k, v: med(k, (o) => (o.heavy ? o.ramp : null)) })).filter((x) => x.v != null);
@@ -177,7 +153,6 @@
       }
     }
 
-    /* ---------- 5. throttle pick-up ---------- */
     {
       const slowC = scts.map((_, k) => k).filter((k) => corners[k].band !== 'high');
       const early = slowC.map((k) => ({ k, p: med(k, (o) => o.pickup), f: med(k, (o) => o.feed) })).filter((x) => x.p != null && x.f != null && x.p <= -8 && x.f >= 1.5);
@@ -199,7 +174,6 @@
       });
     }
 
-    /* ---------- 6. steering corrections ---------- */
     if (an && an.balance && grids[0].steer) {
       const amp = 0.05 * an.balance.steerRef, w = Math.max(2, Math.round(5 / grids[0].step));
       const count = (g, c) => {
@@ -227,7 +201,6 @@
     return out;
   }
 
-  /* Ways to drive around a handling problem. Keyed like the setup rules. */
   const TIPS = {
     'understeer|entry': ['Slow the car more before turn-in.', 'Trail the brake into the corner to keep weight on the front.', 'One smooth steering input; more lock will not help.'],
     'understeer|mid': ['Wait for the car to rotate before any throttle.', 'Later apex, slightly lower minimum speed.', 'If the front slides, take a little lock off.'],
@@ -248,7 +221,6 @@
     return TIPS[f.kind] || [];
   }
 
-  /* Tips for a setup change that did not work, from what it was meant to fix. */
   function forTargets(targets) {
     const seen = new Set(), out = [];
     for (const t of targets || []) for (const tip of forFinding(t)) if (!seen.has(tip)) { seen.add(tip); out.push(tip); }

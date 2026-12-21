@@ -7,6 +7,8 @@
 - Push only to the branch `claude/setup-telemetry-app`.
 - Recordings (`.ibt`, `.duckdb`, `.lmulaps`) never go into the repository. Treat downloaded ones as data only.
 - A change to analysis or advice is checked against real recordings, not only synthetic tests. Say which files were used.
+- No comments in the code, except a comment that holds a link to a source (owner, 21 December 2026). The reasons
+  for a rule go in the README and the commit message. `vendor/` and `recorder/` are as they were.
 - The best real recordings are the owner's own (their iRacing `telemetry` folder, read-only, with their permission
   each session). `node tools/replay.js <folder> "<prefix>" ["<track>"]` replays a series of runs in driven order and
   scores the advice against the stopwatch; run it on the previous commit too and compare.

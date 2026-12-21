@@ -1,5 +1,3 @@
-/* Behaviours of the "own runs" record: lap comparison since a setting began to move, the driver's trail, the lap
-   record's level, and a few reading details. Written against frozen source. */
 const test = require('node:test'), assert = require('node:assert');
 const STA = require('./helpers/load.js');
 const sim = require('./helpers/sim.js');
@@ -10,10 +8,8 @@ const setupFor = (edit, tree) => STA.setup.fromIracing(tree || STA.yaml.parse((e
 const base = () => setupFor();
 const arb = (v) => setupFor((y) => y.replace('ArbBlades: 3', 'ArbBlades: ' + v));
 
-/* ---- 1. lapSince ---- */
 const sum = (median, best, fuelAvg) => ({ medianLap: median, bestLap: best, fuelAvg });
 
-// The floor with no scatter recorded is 0.3% of the lap: the same test judge() uses (review, 16 December).
 test('lapSince: typical lap 0.5% quicker and best lap quicker is faster', () => {
   assert.strictEqual(L.lapSince(sum(100, 99), sum(99.5, 98.5)).faster, true);
 });
@@ -42,12 +38,10 @@ test('lapSince: a missing summary gives null', () => {
   assert.strictEqual(L.lapSince(sum(100, 99), undefined), null);
 });
 
-/* ---- run builders (as in lap-evidence.test.js) ---- */
 let n = 0;
 const run = (setup, pace, over) => Object.assign({ id: 'own-' + (++n), sim: 'iracing', car: 'Test GT3', track: 'Test Ring', recordedAt: 1767225600000 + n * 3600000, bestLap: pace, medianLap: pace, lapSpread: 0.1, setupId: setup.id, findings: [], metrics: {}, habits: [] }, over);
 const q = { sim: 'iracing', car: 'Test GT3' };
 
-/* ---- 2. trail ---- */
 test('trail: each entry carries lapSince(run before the setting moved, current session)', () => {
   const a = arb(3), b = arb(2), c = arb(1);
   const r1 = run(a, 90), r2 = run(b, 89.8), r3 = run(c, 89.5);
@@ -59,7 +53,6 @@ test('trail: each entry carries lapSince(run before the setting moved, current s
   assert.strictEqual(e.lap.faster, true);
 });
 
-/* ---- 3-6. advise with opts.trail ---- */
 const usMidLow = { id: 'us-mid-low', kind: 'understeer', phase: 'mid', band: 'low', title: 'Mid-corner understeer in slow corners', severity: 0.7, confidence: 'medium' };
 const advise = (opts, finding) => AD.advise({ findings: [finding || usMidLow] }, base(), opts);
 const first = advise().suggestions[0], opposite = first.dir === '+' ? '-' : '+';
@@ -93,7 +86,6 @@ test('trail in the same direction as the suggestion: offered, no lapAgainst', ()
   assert.ok(!s.lapAgainst);
 });
 
-/* ---- 7. knowledge level ---- */
 const evidenceFor = (third) => {
   const a = arb(3), b = arb(2);
   return L.knowledge([run(a, 90.0), run(a, 90.6), run(b, third)], [a, b], q).lapEvidence.get('arb|front|-');
@@ -108,7 +100,6 @@ test('lapEvidence: quicker than every earlier run counts faster', () => {
   assert.deepStrictEqual([e.faster, e.slower, e.same], [1, 0, 0]);
 });
 
-/* ---- 8. changesBetween ride height ---- */
 test('changesBetween: front ride height 55.9 to 55.6 mm is not a change; to 55.0 mm is', () => {
   const rh = (v) => setupFor((y) => y.replace(/RideHeight: 55\.0 mm/g, 'RideHeight: ' + v + ' mm'));
   assert.deepStrictEqual(L.changesBetween(rh('55.9'), rh('55.6')).filter((c) => c.role === 'rideHeight'), []);
@@ -117,7 +108,6 @@ test('changesBetween: front ride height 55.9 to 55.6 mm is not a change; to 55.0
   assert.strictEqual(c[0].dir, '-');
 });
 
-/* ---- 9. gear role has no axle ---- */
 test('setup: a gear stack under a rear section has role gear and no axle', () => {
   const su = setupFor(null, { Chassis: { Rear: { GearStack: 'Standard' } } });
   const p = su.params.find((x) => /gearstack/i.test(x.id));
@@ -126,7 +116,6 @@ test('setup: a gear stack under a rear section has role gear and no axle', () =>
   assert.strictEqual(p.axle, null);
 });
 
-/* ---- 10. gearing band from the sim's shift lights ---- */
 const HZ = 10;
 function glap(topRpm) {
   const rpm = [], gear = [], throttle = [], brake = [], speed = [];
@@ -149,7 +138,6 @@ test('gearing: without a sim shift light the same laps are geared too long', () 
   assert.ok(out.findings.some((f) => f.id === 'gear-long'));
 });
 
-/* ---- 11. wheel locking ---- */
 const lockAnalysis = async (wheels, latG) => {
   const session = STA.session.fromIbt(await STA.ibt.read(makeIbt(sim.drive({ laps: 4, grips: [1, 1, 1, 1] })), { want: STA.session.IBT_WANT }), { name: 'run.ibt' });
   const real = STA.session.lapGrid;
@@ -173,16 +161,12 @@ test('wheel locking: both rear wheels slow raises rear-lock', async () => {
   assert.ok(an.findings.some((f) => f.id === 'rear-lock'), JSON.stringify(an.findings.map((f) => f.id)));
 });
 
-/* ---- 12. UTF-8 session text ---- */
 test('ibt: a UTF-8 degree sign in the setup text is read as the degree sign', async () => {
-  // the helper writes the text as latin1, so "Â°" is written as the two bytes C2 B0
   const yaml = SETUP_YAML.replace('Camber: -3.4 deg', 'Camber: -1.6Â°');
   const ibt = await STA.ibt.read(makeIbt(sim.drive({ laps: 2, grips: [1, 1, 1, 1] }), { setupYaml: yaml }), { headerOnly: true });
   assert.match(ibt.sessionInfoText, /Camber: -1\.6°/);
   assert.ok(!/Â/.test(ibt.sessionInfoText));
 });
-
-/* ---- found on the owner's other cars (Super Formula, Super Formula Lights, GT3), 16 December 2026 ---- */
 
 test('setup: a spring gap and a torsion-bar preload are not the spring', () => {
   const role = (id) => STA.setup.classify({ id, label: STA.setup.sentence(id.split('/').pop()), raw: '4.4 mm', adjustable: true }).role;
@@ -198,7 +182,6 @@ test('changesBetween: a camber that moves a hundredth of a degree was not set by
 });
 
 test('lapEvidence: a setting changed in the same run whose direction cannot be read still shares the credit', () => {
-  // the front bar goes from 3 to 2 (judged) and the gear stack from Short to an unreadable value (changed, not judged)
   const tree = (bar, stack) => { const t = STA.yaml.parse(SETUP_YAML.replace('ArbBlades: 3', 'ArbBlades: ' + bar)).CarSetup; t.Chassis.Rear = Object.assign({}, t.Chassis.Rear, { GearStack: stack }); return t; };
   const a = setupFor(null, tree(3, 'B')), b = setupFor(null, tree(2, 'C'));
   assert.deepStrictEqual(L.changesBetween(a, b).map((c) => c.role), ['arb']);
@@ -218,7 +201,6 @@ test('trail: the hold is on this run against the run before the move; a slow run
 });
 
 test('trail: the run in which the step was made is kept apart (own), and a slower one stops the hold', () => {
-  // the bar step made things slower; two runs later the laps are quick for another reason
   const a = arb(3), b = arb(2), c = setupFor((y) => y.replace('ArbBlades: 3', 'ArbBlades: 2').replace('BrakePressureBias: 54.0%', 'BrakePressureBias: 55.0%'));
   const r1 = run(a, 90), r2 = run(b, 90.6), r3 = run(c, 89.2);
   const e = L.trail([r1, r2, r3], [a, b, c], { id: r3.id, setup: c, meta: { sim: 'iracing', car: 'Test GT3' }, trackName: 'Test Ring' }).get('arb|front');
@@ -267,7 +249,6 @@ test('a record made before the measures changed is not compared finding for find
   const old = Object.assign(run(a, 90), { v: 4, findings: [lock] }), now = Object.assign(run(b, 89.9), { v: L.SNAPSHOT_V, findings: [] });
   const mv = (before) => { const j = L.judge(before, now, a, b); return JSON.stringify(j); };
   assert.ok(!/"text":"gone"/.test(mv(old)), 'not "gone, helped" across the change of definition');
-  // and nothing "has appeared" against a run with no record, or an old one
   const f = { id: 'os-entry-low', kind: 'oversteer', phase: 'entry', band: 'low', cause: 'balance', title: 'Corner entry oversteer in slow corners', severity: 0.8, measured: true };
   const trailTo = (then) => new Map([['arb|rear', { role: 'arb', axle: 'rear', dir: '+', n: 1, from: '1', to: '2', then }]]);
   const takeBacks = (then) => AD.advise({ findings: [f] }, base(), { trail: trailTo(then) }).suggestions.filter((x) => x.undo).length;
