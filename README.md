@@ -298,6 +298,79 @@ It is drawn on the page's ordinary canvas with no 3D library (a full redraw take
 4 ms for a 4.7 km lap), so it works from a double-clicked `index.html` like the rest of
 the app.
 
+## Ground strikes on the map
+
+On the Track map tab, "Colour the line by" has "Ground strikes on this run" for any recording
+with ride-height channels. It shows where the car touches the ground, how often, what the car
+was doing, and whether that points to a car that is too low or one that is too soft.
+
+- **The line** of the reference lap is coloured clear, close (within 4 mm of the mark), at the
+  ground, or over a kerb or paint. "End" picks the front, the rear or either.
+- **Dots** mark the places where it happens on two or more laps of the run, larger when on more
+  laps, coloured by what the place points to.
+- **The table** lists up to eight places: which end, where (metres, and the corner), speed, what
+  the car was doing (over a kerb, over a bump, braking, cornering, on the straight), on how many
+  laps, and what it points to. Places on the same share of laps are ordered by the time spent
+  under the mark.
+- **The readout** at the cursor adds the front and rear height.
+- On the Setup advice tab, each "close to the ground" finding has "Show where on the map".
+
+How a strike is found:
+
+- **The middle of the axle, not the lowest wheel.** The mark is on the mean of the left and
+  right ride-height channel. One wheel reading low in a fast corner is roll, and in the
+  recordings it carries no extra load.
+- **The mark differs by car.** Where the load on the car shows that the floor is carrying
+  weight: Super Formula SF23 front under 5 mm, rear under 2 mm; Super Formula Lights front under
+  0 mm with left and right within 8 mm. Any other car or axle uses 0 mm with left and right
+  within 8 mm, and the panel says "by the channel alone for this car".
+- **Kerbs are told apart.** iRacing's surface-material channel says when the car is on paint or a
+  rumble strip (codes from the SDK header, linked in `js/analysis/ground.js`). A reading under the
+  mark within 0.15 s of one is "over a kerb or paint": the line, not the setup. A recording
+  without that channel says so.
+- **Found on the raw samples.** A strike lasts one or two samples at 60 Hz. The 1 m lap grid
+  loses about a tenth of them.
+- **What the car was doing**, first that applies: over a kerb; over a bump (the axle fell faster
+  than in 99% of the run's samples on asphalt); braking (brake over 20% and more than 0.5 g);
+  cornering (1 g or more); on the straight (at 80% of top speed or more); other.
+- **Too low or too soft.** The platform is the car's usual height at that speed (the median
+  within 10 km/h, on asphalt). When the platform is itself within 4 mm of the mark, the place
+  reads "too low": raise that end, or hold it up with the third spring. When the platform has
+  more room and the car fell through it, it reads "too soft": stiffer springs, more bump damping
+  or packers.
+
+Checked on the owner's 137 recordings (21 December 2026):
+
+- Measured by Opus 5.6, built by Opus 5.6 to a written design, counts recomputed by the
+  coordinator: SF23 at Montreal, 23 November 21:43, 27 laps: 874 front and 1,127 rear strikes,
+  37.55 s and 46.58 s under the mark, the same from three separate scripts.
+- Repeating strikes on asphalt: SF23 in 25 of 25 runs (about 1.6 to 1.7 s per lap under the
+  mark), Super Formula Lights in 6 of 17. The Formula Ford (52 runs), F4, Valkyrie, R8 and 718:
+  none.
+- The Montreal rear place at 2,450 to 2,475 m is found on every lap of all seven runs.
+- The advice is unchanged: the offered changes are identical on all 109 runs.
+
+Limits:
+
+- **The marks rest on a load balance, not on a contact channel.** No channel records the floor
+  touching. Confidence is medium for the SF23 front and the SF Lights front (three runs at the
+  Nürburgring), low for the SF23 rear at Montreal. No other car in the recordings strikes, so
+  the default mark is untested on a car that does.
+- **Too low against too soft is not confirmed by the owner's runs.** In 16 pairs of runs with the
+  setup untouched the strikes moved as much as when a height or a spring was changed, and the
+  4 mm line between the two is the "close" band, not a measured figure. One case cuts across
+  the split: on the SF Lights at the Nürburgring a front third spring from 0 to 60 N/mm ended
+  strikes that read "too low". The panel says the split is not confirmed.
+- **The "close to the ground" finding still counts the lowest wheel under 4 mm.** It is raised
+  for all 17 SF Lights runs, 11 of which have no repeating strike by the measure above. The
+  panel says so when the two differ. The finding feeds the advice, so changing it is a change to
+  the advice and was not part of this work.
+- **Le Mans Ultimate is read the same way but has not been run on a real recording**, and its
+  files do not say where the kerbs are.
+- Found on the way and not changed: the SF23's front shock channels have another name
+  (`LFSHshockDefl`), so its shock travel is not read; the centre ride-height channel
+  (`CFSRrideHeight`) is requested and not used.
+
 ## Running it
 
 1. Download or clone this repository.
@@ -1510,7 +1583,8 @@ tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
     js/analysis/          handling analysis, advice rules, driving technique, what the
                           driver felt (feel.js), tyre temperatures (tyres.js), fuel and
                           tyre wear over a run (stint.js), learning from earlier
-                          sessions, the three-run plan (plan.js), baseline
+                          sessions, the three-run plan (plan.js), ground strikes
+                          (ground.js), baseline
     js/io/recorder.js     talks to the iRacing recorder on this PC
     recorder/             the iRacing recorder (PowerShell, Windows), with a built-in self-test
     js/store/folders.js   watched folders, the file index, where you left off

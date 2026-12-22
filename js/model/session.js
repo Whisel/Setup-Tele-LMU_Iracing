@@ -9,7 +9,7 @@
     'dcBrakeBias', 'dcTractionControl', 'dcABS',
     'TrackTemp', 'TrackWetness', 'Precipitation', 'WeatherDeclaredWet', 'Skies', 'RelativeHumidity', 'WindVel',
     'CarDistAhead', 'SessionNum',
-    'PlayerTrackSurface'];
+    'PlayerTrackSurface', 'PlayerTrackSurfaceMaterial'];
   for (const w of ['LF', 'RF', 'LR', 'RR']) {
     for (const s of ['speed', 'pressure', 'tempL', 'tempM', 'tempR', 'tempCL', 'tempCM', 'tempCR', 'rideHeight', 'shockDefl', 'wearL', 'wearM', 'wearR']) IBT_WANT.push(w + s);
   }
@@ -73,6 +73,7 @@
     };
     if (v('CarDistAhead')) ch.carAhead = f32(v('CarDistAhead'));
     if (v('PlayerTrackSurface')) ch.surface = f32(v('PlayerTrackSurface'));
+    if (v('PlayerTrackSurfaceMaterial')) ch.material = f32(v('PlayerTrackSurfaceMaterial'));
 
     const ld = v('LapDist'), lapNo = v('Lap'), spd = ch.speed;
     const distU = new Float64Array(n), breaks = [], marks = [];

@@ -222,7 +222,7 @@ table.data.kv tbody th { font-weight: 400; color: var(--ink-2); background: tran
   .rail { border-right: 0; border-bottom: 1px solid var(--border); max-height: 46vh; }
   .compare { grid-template-columns: 1fr; }
   .map-panel { position: static; }
-  .map-split { flex-direction: column; } .map-side { width: auto; }
+  .map-split { flex-direction: column; } .map-side, .map-side.wide { width: auto; }
   .brand-sub { display: none; }
 }
 @media (max-width: 1700px) {
@@ -383,3 +383,13 @@ ol.steps li { margin: 0 0 8px; max-width: 75ch; line-height: 1.5; }
 .session-top.dated .session-time { font-size: 14px; }
 .line-note { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
 .line-table tr.muted td { color: var(--muted); }
+.map-side.wide { width: min(600px, 48%); }
+.map-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; } .map-main .mapbox.big { flex: none; }
+.sw.dot { border-radius: 50%; }
+.ground { display: flex; flex-direction: column; gap: 6px; }
+.ground-table th, .ground-table td { padding: 5px 7px; font-size: 12.5px; }
+.ground-table td:nth-child(2) { min-width: 100px; }
+.ground-table td:nth-child(5) { white-space: nowrap; }
+.ground-cures { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.ground-cures .sw { margin-right: 6px; }
+.ground-time { font-size: 13px; color: var(--ink-2); }

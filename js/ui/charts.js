@@ -296,6 +296,12 @@
     }
     ctx.globalAlpha = 1;
 
+    ctx.strokeStyle = surface; ctx.lineWidth = 2;
+    for (const p of (this.data.points || []).slice().sort((a, b) => b.r - a.r)) {
+      if (p.x !== p.x || p.y !== p.y) continue;
+      ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(this.sx(p.x), this.sy(p.y), p.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+
     ctx.font = '600 11px ' + css('--font-num'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const label = (i, text, strong) => {
       if (base.x[i] !== base.x[i]) return;

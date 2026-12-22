@@ -96,7 +96,7 @@
     const g = p.a.grid, R = p.a.letter;
     const css = STA.charts.css, legend = [];
     const line = (l) => ({ name: l.letter, colorVar: l.colorVar, muted: l.muted, x: l.grid.x, y: l.grid.y, width: 2 });
-    let lines = [line(p.a)];
+    let lines = [line(p.a)], points = null;
     if (mode === 'speed') {
       const dark = document.documentElement.dataset.theme === 'dark';
       const ramp = dark ? ['#104281', '#184f95', '#256abf', '#3987e5', '#6da7ec', '#9ec5f4', '#cde2fb'] : ['#b7d3f6', '#86b6ef', '#5598e7', '#2a78d6', '#1c5cab', '#104281', '#0d366b'];
@@ -118,6 +118,18 @@
         ? [[cols[0], st[1] + '+ °C under'], [cols[1], 'Under'], [cols[2], 'In the window, ' + win.lo + '–' + win.hi + ' °C'], [cols[3], 'Over'], [cols[4], st[1] + '+ °C over']]
         : [[cols[0], st[1] + '+ °C cooler'], [cols[1], st[0] + '–' + st[1] + ' °C cooler'], [cols[2], 'Within ' + st[0] + ' °C of its lap average'], [cols[3], st[0] + '–' + st[1] + ' °C hotter'], [cols[4], st[1] + '+ °C hotter']],
         label: 'Lap ' + R + ', ' + who + (tm === 'window' ? ' against its window' : ' against its own lap average') });
+    } else if (mode === 'ground') {
+      const res = A().groundFor(p.a.session), end = groundEnd(), cols = groundColours(), lv = STA.ground.lapLevels(res, p.a.session, p.a.lap, g);
+      const level = (i) => (end === 'either' ? Math.max(lv.front[i], lv.rear[i]) : lv[end][i]);
+      lines[0].colors = Array.from(g.speed, (v, i) => (v === v ? cols.line[level(i)] : 'transparent'));
+      points = STA.ground.shown(res).filter((x) => end === 'either' || x.axle === end).map((x) => {
+        const i = U.clamp(Math.round(x.d / g.step), 0, g.n - 1);
+        return { x: g.x[i], y: g.y[i], r: x.share >= 2 / 3 ? 8 : x.share >= 1 / 3 ? 6 : 4, color: cols.kind[x.kind] };
+      });
+      legend.push({ swatches: [[cols.line[0], 'Clear'], [cols.line[1], 'Close: within ' + STA.ground.CLOSE_MM + ' mm of the mark'], [cols.line[2], 'At the ground']].concat(res.hasKerbs ? [[cols.line[3], 'Over a kerb or paint']] : []),
+        label: 'Line, lap ' + R + ': ' + { either: 'either end', front: 'front', rear: 'rear' }[end] });
+      legend.push({ dots: true, swatches: [[cols.kind.low, 'Too low'], [cols.kind.soft, 'Too soft']].concat(res.hasKerbs ? [[cols.kind.kerb, 'A kerb or paint']] : []),
+        label: 'Dots: places on ' + (res.laps < 3 ? 'any lap' : 'two or more laps') + ' of this run, larger when on more laps' });
     } else if (mode === 'gain' && p.b) {
       const ca = css(p.a.colorVar), cb = css(p.b.colorVar), even = css('--muted'), w = Math.round(40 / g.step), d = p.delta;
       lines[0].colors = Array.from(d, (v, i) => { const sl = d[Math.min(d.length - 1, i + w)] - d[Math.max(0, i - w)]; return sl !== sl ? 'transparent' : sl > 0.012 ? ca : sl < -0.012 ? cb : even; });
@@ -127,7 +139,39 @@
       const named = p.laps.filter((l) => !l.muted), grey = p.laps.length - named.length;
       legend.push({ swatches: named.map((l) => [css(l.colorVar), 'Lap ' + l.letter]).concat(grey ? [[css('--lap-x'), grey + ' more in grey']] : []), label: 'Driven lines' });
     }
-    return { lines, corners: p.corners.map((c) => ({ name: c.name, i: c.apex })), legend };
+    return { lines, corners: p.corners.map((c) => ({ name: c.name, i: c.apex })), legend, points };
+  }
+
+  const groundEnd = () => (['front', 'rear'].indexOf(ui().groundEnd) >= 0 ? ui().groundEnd : 'either');
+
+  function groundColours() {
+    const css = STA.charts.css, dark = document.documentElement.dataset.theme === 'dark', kerb = css('--lap-0');
+    return { line: dark ? ['#66655f', '#a35a5a', '#ff6b6b', kerb] : ['#c4c2ba', '#f0a3a1', '#c81e1e', kerb], kind: { low: css('--lap-4'), soft: css('--lap-3'), kerb } };
+  }
+
+  function groundPanel(s) {
+    const T = STA.ground, res = A().groundFor(s), kinds = groundColours().kind, shown = T.shown(res), list = shown.slice(0, 8), single = res.places.length - shown.length;
+    const where = (x) => {
+      const a = Math.round(x.d0), b = Math.round(x.d1), c = (s.corners || []).find((c) => x.d >= c.dStart && x.d <= c.dEnd);
+      return (a === b ? a : a + '–' + b) + '\u00a0m' + (c ? ', ' + c.name : '');
+    };
+    const plural = (n) => n + ' more place' + (n === 1 ? '' : 's');
+    const more = [shown.length > list.length ? '+' + plural(shown.length - list.length) + ' on the map' : null, single ? '+' + plural(single) + ' on one lap only' : null].filter(Boolean);
+    const hints = [T.markText(res.marks)];
+    if (!res.laps) hints.push('No complete lap that counts in this run, so no place is listed.');
+    else if (!T.struck(res)) hints.push('No strike on the asphalt in this run.');
+    if (!res.hasKerbs) hints.push('This recording does not say where the kerbs are, so kerbs are not told apart.');
+    if (res.laps && A().analysisFor(s).an.findings.some((f) => f.kind === 'bottoming' && !T.struck(res, f.axle))) hints.push('The "close to the ground" finding counts the lowest wheel. Here the middle of the axle stays clear.');
+    if (shown.some((x) => x.kind !== 'kerb')) hints.push('Too low and too soft are read from how much room the car has at that speed. Your own setup changes have not confirmed the split.');
+    const hasThird = !!(s.setup && STA.setup.byRole(s.setup, 'thirdSpring').length);
+    return h('div', { class: 'ground' }, [
+      list.length ? h('ul', { class: 'ground-cures' }, T.cures(hasThird, res.hasKerbs).filter(([k]) => shown.some((x) => x.kind === k)).map(([k, text]) => h('li', {}, [h('i', { class: 'sw dot', style: 'background:' + kinds[k] }), text]))) : null,
+      list.length ? table([{ key: 'end', label: 'End' }, { key: 'where', label: 'Where' }, { key: 'speed', label: 'Speed', num: true }, { key: 'doing', label: 'Doing what' }, { key: 'laps', label: 'Laps' }, { key: 'points', label: 'Points to' }],
+        list.map((x) => ({ end: x.axle === 'front' ? 'Front' : 'Rear', where: where(x), speed: A().speed(x.kmh / 3.6).toFixed(0) + ' ' + A().speedUnit(), doing: T.DOING[x.cls], laps: x.laps + ' of ' + x.of,
+          points: h('span', {}, [h('i', { class: 'sw dot', style: 'background:' + kinds[x.kind] }), T.pointsTo(x)]) })), { cls: 'ground-table' }) : null,
+      res.laps ? h('p', { class: 'ground-time', text: 'Under the mark: front ' + res.under.front.toFixed(2) + ' s per lap, rear ' + res.under.rear.toFixed(2) + ' s per lap.' + (more.length ? ' ' + more.join(', ') + '.' : '') }) : null,
+      ...hints.map((text) => h('p', { class: 'hint', text })),
+    ]);
   }
 
   function tyreColours() {
@@ -138,7 +182,7 @@
     return h('div', { class: 'legend' }, legend.map((l) => h('div', { class: 'legend-row' }, [
       h('span', { class: 'legend-label', text: l.label }),
       l.ramp ? h('span', { class: 'legend-ramp' }, [h('span', { text: l.lo }), h('span', { class: 'ramp' }, l.ramp.map((c) => h('i', { style: 'background:' + c }))), h('span', { text: l.hi })])
-        : h('span', { class: 'legend-sw' }, l.swatches.map(([c, t]) => h('span', {}, [h('i', { class: 'sw', style: 'background:' + c }), t]))),
+        : h('span', { class: 'legend-sw' }, l.swatches.map(([c, t]) => h('span', {}, [h('i', { class: 'sw' + (l.dots ? ' dot' : ''), style: 'background:' + c }), t]))),
     ])));
   }
 
@@ -222,7 +266,7 @@
     if (ui().mapView === '3d') return renderMap3d(p);
     const mode = ui().mapMode || 'speed';
     const mapBox = h('div', { class: 'mapbox big' }), readout = h('div', { class: 'readout' });
-    const tm = STA.tyres.modeOf(p.a.session), useMode = (mode === 'gain' && !p.b) || (mode === 'tyres' && !tm) ? 'lines' : mode;
+    const tm = STA.tyres.modeOf(p.a.session), useMode = (mode === 'gain' && !p.b) || (mode === 'tyres' && !tm) || (mode === 'ground' && !A().groundFor(p.a.session)) ? 'lines' : mode;
     const md = mapData(p, useMode);
     const ln = A().lineFor(p.a.session), lo = ui().lineOn || (ui().lineOn = { ref: false });
     const refPath = ln && ln.ref && ln.ref.path && ln.ref.corners.some((c) => c.quick) ? ln.ref.path : null;
@@ -236,10 +280,12 @@
       lineBox('ref', 'Your quickest passes', !!refPath, !ln ? 'No corners or no position data in this run.' : 'Not enough passes yet: at least ' + STA.line.QUICK + ' per corner, from the runs of this car at this track.'),
     ];
     const modes = [['speed', 'Speed on lap ' + R], ['pedals', 'Throttle and brake on lap ' + R], ['gain', p.b ? 'Where laps ' + R + ' and ' + p.b.letter + ' gain time' : 'Where each lap gains time'],
-      ['lines', p.laps.length > 2 ? 'All ' + p.laps.length + ' driven lines' : 'Driven lines']].concat(tm ? [['tyres', 'Tyre temperature on lap ' + R]] : []);
+      ['lines', p.laps.length > 2 ? 'All ' + p.laps.length + ' driven lines' : 'Driven lines']].concat(tm ? [['tyres', 'Tyre temperature on lap ' + R]] : []).concat(STA.ground.has(p.a.session) ? [['ground', 'Ground strikes on this run']] : []);
     const sel = h('select', { onchange: (ev) => { ui().mapMode = ev.target.value; render(); } }, modes.map(([v, t]) => h('option', { value: v, selected: v === useMode, disabled: v === 'gain' && !p.b, text: t })));
     const wheelSel = useMode === 'tyres' ? h('label', { class: 'mini' }, ['Tyre ', h('select', { onchange: (ev) => { ui().tyreWheel = ev.target.value === 'hot' ? 'hot' : +ev.target.value; render(); } },
       [['hot', 'Hottest at each point']].concat(STA.WHEELS.map((w, i) => [i, STA.tyres.WHEEL_TEXT[w].replace(/^./, (c) => c.toUpperCase())])).map(([v, t]) => h('option', { value: v, selected: String(v) === String(ui().tyreWheel == null ? 'hot' : ui().tyreWheel), text: t })))]) : null;
+    const endSel = useMode === 'ground' ? h('label', { class: 'mini' }, ['End ', h('select', { onchange: (ev) => { ui().groundEnd = ev.target.value; render(); } },
+      [['either', 'Either end'], ['front', 'Front'], ['rear', 'Rear']].map(([v, t]) => h('option', { value: v, selected: v === groundEnd(), text: t })))]) : null;
     const tw = STA.tyres.windowFor(p.a.session.meta.sim, p.a.session.meta.car, p.a.session.meta.carClass);
     const tyreHint = useMode !== 'tyres' ? null : h('p', { class: 'hint', text: tm === 'window'
       ? 'Window ' + tw.lo + '–' + tw.hi + ' °C' + (tw.mine ? ', the one you set for this car.' : ', ' + STA.tyres.sourceText(tw) + '. Set your own for this car on the Driving technique tab.') + ' Le Mans Ultimate\'s tyre temperatures change slowly, so short spikes do not show.'
@@ -247,12 +293,13 @@
     let map = null;
     view().appendChild(h('section', { class: 'panel map-full' }, [
       h('div', { class: 'panel-head' }, [h('h2', { text: p.a.session.trackName }),
-        h('div', { class: 'tools' }, [mapViewSwitch('2d'), h('label', { class: 'mini' }, ['Colour the line by ', sel]), wheelSel, ...lineTools, h('button', { class: 'btn ghost', type: 'button', text: 'Reset view', onclick: () => map && map.resetView() })])]),
-      h('div', { class: 'map-split' }, [mapBox, h('div', { class: 'map-side' }, [legendEl(md.legend), tyreHint, readout,
+        h('div', { class: 'tools' }, [mapViewSwitch('2d'), h('label', { class: 'mini' }, ['Colour the line by ', sel]), wheelSel, endSel, ...lineTools, h('button', { class: 'btn ghost', type: 'button', text: 'Reset view', onclick: () => map && map.resetView() })])]),
+      h('div', { class: 'map-split' }, [useMode === 'ground' ? h('div', { class: 'map-main' }, [mapBox, readout]) : mapBox, h('div', { class: 'map-side' + (useMode === 'ground' ? ' wide' : '') }, [legendEl(md.legend), tyreHint, useMode === 'ground' ? groundPanel(p.a.session) : readout,
         h('p', { class: 'hint', text: 'Scroll to zoom, drag to move, double-click to fit. Move over the line to read the values at that point.' })])]),
     ]));
     const cols = p.laps.slice(0, 6);
     const tyreCache = new Map(), tyreAt = (l, w) => { const k = l.slot + '|' + w; if (!tyreCache.has(k)) tyreCache.set(k, l.grid.tyreTempM ? STA.tyres.surface(l.grid, w) : null); return tyreCache.get(k); };
+    const midCache = new Map(), midAt = (l, axle) => { const k = l.slot + '|' + axle; if (!midCache.has(k)) { const m = STA.ground.gridHeights(l.grid, axle); midCache.set(k, m ? S().onGrid(g, l.grid, m) : null); } return midCache.get(k); };
     const showAt = (i) => {
       if (i < 0) { readout.innerHTML = '<p class="empty">Move over the line to read values.</p>'; return; }
       const c = p.corners.find((c) => i >= c.a && i <= c.b);
@@ -265,6 +312,7 @@
       if (g.gear) html += row('Gear', (l) => U.fmt(at(l, 'gear'), 0));
       if (g.latG) html += row('Lateral G', (l) => U.fmt(at(l, 'latG'), 2));
       if (useMode === 'tyres') for (let w = 0; w < 4; w++) html += row(STA.WHEELS[w] + ' tyre, °C', (l) => { const sm = tyreAt(l, w); return sm ? U.fmt(sm[i], 0) : ''; });
+      if (useMode === 'ground') for (const [axle, name] of [['front', 'Front'], ['rear', 'Rear']]) html += row(name + ' height, mm', (l) => { const m = midAt(l, axle); return m ? U.fmt(m[i], 1) : ''; });
       html += row('Lap time so far, s', (l) => U.fmt(g.t[i] + (l.delta ? l.delta[i] : 0), 3));
       if (p.b) html += row('Gap to lap ' + R + ', s', (l) => (l.delta ? U.fmtDelta(l.delta[i]) : ''));
       readout.innerHTML = html + '</tbody></table>' + (p.laps.length > cols.length ? '<p class="hint">Showing the first ' + cols.length + ' of ' + p.laps.length + ' laps.</p>' : '');
@@ -823,6 +871,7 @@
         h('div', { class: 'finding-head' }, [h('h3', { text: f.title }), f.felt ? h('span', { class: 'tag-you', text: 'You felt' }) : f.agreed ? h('span', { class: 'tag-you', text: 'Measured and felt' }) : null, f.whenText ? h('span', { class: 'tag-when', text: f.whenText }) : null, confTag(f.confidence)]),
         h('p', {}, [f.detail + ' ', f.causeText ? f.causeText + ' ' : '', h('span', { class: 'evidence', text: f.evidence })]),
         f.costText && !f.felt && !f.agreed ? h('p', { class: 'tags' }, [h('span', { class: 'tag ' + (f.cost.verdict === 'costs' ? 'bad' : 'good'), text: f.costText })]) : null,
+        f.kind === 'bottoming' && s.ch.x && STA.ground.has(s) ? h('button', { class: 'link', type: 'button', text: 'Show where on the map', onclick: () => { ui().mapMode = 'ground'; ui().mapView = '2d'; ui().groundEnd = f.axle; A().state.tab = 'map'; A().renderAll(); } }) : null,
       ]))) : h('p', { class: 'empty', text: 'Nothing stands out in these laps.' }),
       gearingBlock(measured.gearing),
       an.setAside && an.setAside.length ? h('div', { class: 'skipped' }, [h('h3', { text: 'Set aside: you felt otherwise' }),

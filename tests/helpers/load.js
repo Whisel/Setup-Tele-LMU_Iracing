@@ -1,6 +1,6 @@
 const path = require('path');
 const root = path.join(__dirname, '..', '..', 'js');
-for (const f of ['core/util', 'io/yaml-lite', 'io/ibt', 'io/lmu', 'io/lmulive', 'io/recorder', 'data/car-limits', 'model/setup', 'model/weather', 'model/traffic', 'model/session', 'analysis/handling', 'analysis/pace', 'analysis/feel', 'analysis/tyres', 'analysis/stint', 'analysis/cost', 'analysis/gearing', 'analysis/advisor', 'analysis/technique', 'analysis/line', 'analysis/learning', 'analysis/plan', 'analysis/baseline', 'store/library', 'store/folders']) {
+for (const f of ['core/util', 'io/yaml-lite', 'io/ibt', 'io/lmu', 'io/lmulive', 'io/recorder', 'data/car-limits', 'model/setup', 'model/weather', 'model/traffic', 'model/session', 'analysis/handling', 'analysis/pace', 'analysis/feel', 'analysis/tyres', 'analysis/stint', 'analysis/cost', 'analysis/gearing', 'analysis/advisor', 'analysis/technique', 'analysis/line', 'analysis/ground', 'analysis/learning', 'analysis/plan', 'analysis/baseline', 'store/library', 'store/folders']) {
   require(path.join(root, f + '.js'));
 }
 module.exports = globalThis.STA;

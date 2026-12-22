@@ -12,7 +12,7 @@
   const state = {
     sessions: [], activeId: null, overlay: [], refSlot: null, tab: 'library', lapSort: (() => { try { return localStorage.getItem('sta-lap-sort') || 'order'; } catch (e) { return 'order'; } })(),
     lib: { folders: [], entries: [], report: null, busy: false },
-    speedUnit: 'kmh', setups: [], summaries: [], analysis: new Map(), tech: new Map(), messages: [], ui: {},
+    speedUnit: 'kmh', setups: [], summaries: [], analysis: new Map(), tech: new Map(), ground: new Map(), messages: [], ui: {},
   };
   const SLOT_COLOURS = 8;
   const letterOf = (slot) => (slot < 26 ? String.fromCharCode(65 + slot) : 'L' + (slot + 1));
@@ -149,6 +149,16 @@
       while (state.line.size > 4) state.line.delete(state.line.keys().next().value);
     }
     return state.line.get(key);
+  }
+
+  function groundFor(session) {
+    if (!STA.ground || !STA.ground.has(session)) return null;
+    if (!state.ground.has(session.id)) {
+      let out = null;
+      try { out = STA.ground.analyse(session); } catch (e) { if (root.console) console.error(e); }
+      state.ground.set(session.id, out);
+    }
+    return state.ground.get(session.id);
   }
 
   function say(kind, text) {
@@ -294,7 +304,7 @@
   function closeSession(id) {
     state.sessions = state.sessions.filter((x) => x.id !== id);
     for (const e of state.overlay.filter((e) => e.sid === id)) removeLap(e.sid, e.lap);
-    state.analysis.delete(id); state.tech.delete(id);
+    state.analysis.delete(id); state.tech.delete(id); state.ground.delete(id);
   }
 
   async function openCombo(key, onlyEntry) {
@@ -638,5 +648,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, groundFor, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);
