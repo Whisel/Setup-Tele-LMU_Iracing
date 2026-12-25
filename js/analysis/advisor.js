@@ -238,18 +238,20 @@
     return st;
   }
 
-  function harmOf(role, axle, dir, f, st) {
+  const PLACE = 0.9, LEAD_KEEP = 0.3;
+  function harmOf(role, axle, dir, f, st, any) {
     const sh = shiftOf(role, axle, dir);
     if (!sh || !st) return null;
-    const need = f ? Math.max(0.1, 0.4 * (f.severity || 0.3)) : 0.15, reach = REACH[AERO_ROLE[role] ? 'aero' : 'mech'];
+    const need = any ? 1e-6 : f ? Math.max(0.1, 0.4 * (f.severity || 0.3)) : 0.15, reach = REACH[AERO_ROLE[role] ? 'aero' : 'mech'];
     let worst = null;
-    const take = (w, o) => { if (w >= need && (!worst || w > worst.w)) worst = Object.assign({ w }, o); };
+    const own = f ? f.severity || 0.3 : 0, barred = (o) => !any && f && (o.felt || o.size > own);
+    const take = (w, o) => { if (w >= need && (!worst || (barred(o) !== barred(worst) ? barred(o) : w > worst.w))) worst = Object.assign({ w }, o); };
     PH.forEach((ph, k) => {
       const s = sh[k];
       if (Math.abs(s) < 0.3) return;
       const side = s > 0 ? 'us' : 'os';
-      for (const b of BD) take(st[ph][side][b] * Math.abs(s) * reach[b], { ph, side, band: b, idx: st[ph].idx[b], src: st[ph].src[b] || 0, felt: !!st[ph].felt[side] });
-      if (ph === 'exit' && s < 0 && st.exit.power && axle !== 'front') take(st.exit.power * Math.abs(s), { ph, side: 'power' });
+      for (const b of BD) take(st[ph][side][b] * Math.abs(s) * reach[b], { ph, side, size: st[ph][side][b], band: b, idx: st[ph].idx[b], src: st[ph].src[b] || 0, felt: !!st[ph].felt[side] });
+      if (ph === 'exit' && s < 0 && st.exit.power && axle !== 'front') take(st.exit.power * Math.abs(s), { ph, side: 'power', size: st.exit.power });
     });
     if (!worst) return null;
     const pct = (v) => (v > 0 ? '+' : '−') + Math.abs(Math.round(v * 100)) + '%';
@@ -584,6 +586,20 @@
       let taken = 0;
       const unavailable = [], contestedHere = [], heldHere = [];
       const tradable = f.kind === 'understeer' || f.kind === 'oversteer' || f.kind === 'wheelspin' || f.kind === 'traction';
+      const keepOf = (role, axle, dir) => { const h = tradable && !f.option ? harmOf(role, axle, dir, f, st, true) : null; return h ? Math.max(0, 1 - h.w / (f.severity || 0.3)) : 1; };
+      list = list.map((x, i) => ({ x, i, v: Math.pow(PLACE, i) * keepOf(x.role, (x.axle === '@' ? f.axle : x.axle) || null, x.dir) }))
+        .sort((a, b) => b.v - a.v || a.i - b.i).map((o) => o.x);
+      const tooCostly = (role, axle, dir) => {
+        if (!tradable || f.option) return null;
+        const own = f.severity || 0.3, h = harmOf(role, axle, dir, f, st), all = harmOf(role, axle, dir, f, st, true);
+        if (h && h.felt) return h.text;
+        if (h && h.size > own) return h.text + ', and that is the bigger problem';
+        return all && all.w >= own ? all.text + ', by at least as much as it cures here' : null;
+      };
+      for (const x of list) {
+        const axle = (x.axle === '@' ? f.axle : x.axle) || null, why = tooCostly(x.role, axle, x.dir), title = why && titleFor(x.role, x.dir, axle);
+        if (why && resolve(setup, x.role, axle, x.dir, blocked).params.length && !heldHere.some((h) => h.title === title)) heldHere.push({ title, why, repeat: false });
+      }
       const feet = (f.kind === 'oversteer' && DRIVE[f.cause]) || f.group === 'power';
       const spent = feet && !f.option ? stepsSpent(f, analysis.findings, trail) : 0;
       if (spent >= 3) {
@@ -614,12 +630,13 @@
             if (!kept) aeroKept.set(key, { dir: opt.dir, finding: f.title, id: f.id });
             continue;
           }
-          const hm = f.option ? null : harmOf(opt.role, axle, opt.dir, tradable ? f : null, st);
+          const keep = keepOf(opt.role, axle, opt.dir);
+          const hm = f.option ? null : harmOf(opt.role, axle, opt.dir, tradable ? f : null, st), costly = tooCostly(opt.role, axle, opt.dir);
           if ((tradable || f.kind === 'bottoming') && !f.option) {
-            const why = hm && tradable ? hm.text : repeatOf(trail, key, opt.dir, f);
+            const why = costly || repeatOf(trail, key, opt.dir, f);
             if (why) {
               const title = titleFor(opt.role, opt.dir, axle);
-              if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why, repeat: !hm });
+              if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why, repeat: !costly });
               if (!failedWhy) failedWhy = title + ' (' + why + ')';
               continue;
             }
@@ -644,9 +661,9 @@
           const s = {
             key, blockKey: blockKey(opt.role, axle, opt.dir), role: opt.role, axle, dir: opt.dir, title: change.cappedAt != null ? change.text : titleFor(opt.role, opt.dir, axle),
             amount: change.cappedAt != null ? '' : change.by, targetKey: tk, learned: opt.learned || 0, paramIds: r.params.map((p) => p.id), current: SU().describe(r.params), change,
-            effect: opt.effect, cost: opt.cost, reasons: [f.title], findingIds: [f.id], groups: f.group ? [f.group] : [], primary: taken === 0 && f.id !== 'pace-wing',
-            confidence: feet && f.confidence === 'high' ? 'medium' : f.confidence, undo: !!opt.takesBack, sideEffect: hm && !tradable ? hm.text : null,
-            insteadOf: opt === tries[0] ? null : failedWhy, score: weigh(f) * (taken === 0 ? 1 : 0.6),
+            effect: opt.effect, cost: opt.cost, reasons: [f.title], findingIds: [f.id], groups: f.group ? [f.group] : [], primary: taken === 0 && f.id !== 'pace-wing' && keep >= LEAD_KEEP,
+            confidence: feet && f.confidence === 'high' ? 'medium' : f.confidence, undo: !!opt.takesBack, sideEffect: hm ? hm.text : null,
+            insteadOf: opt === tries[0] ? null : failedWhy, score: weigh(f) * (taken === 0 ? 1 : 0.6) * keep,
           };
           if (opt.role === 'brakeBias' && analysis.wheels) {
             const share = opt.dir === '+' ? analysis.wheels.frontInside : analysis.wheels.rearInside;

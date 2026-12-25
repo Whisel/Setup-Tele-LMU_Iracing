@@ -12,7 +12,7 @@
   const state = {
     sessions: [], activeId: null, overlay: [], refSlot: null, tab: 'library', lapSort: (() => { try { return localStorage.getItem('sta-lap-sort') || 'order'; } catch (e) { return 'order'; } })(),
     lib: { folders: [], entries: [], report: null, busy: false },
-    speedUnit: 'kmh', setups: [], summaries: [], analysis: new Map(), tech: new Map(), ground: new Map(), messages: [], ui: {},
+    speedUnit: 'kmh', setups: [], summaries: [], analysis: new Map(), tech: new Map(), ground: new Map(), steady: new Map(), messages: [], ui: {},
   };
   const SLOT_COLOURS = 8;
   const letterOf = (slot) => (slot < 26 ? String.fromCharCode(65 + slot) : 'L' + (slot + 1));
@@ -104,14 +104,16 @@
   function setGoal(session, goal) {
     const all = goalStore(); all[session.meta.sim + '|' + session.meta.car] = goal;
     try { localStorage.setItem('sta-goal', JSON.stringify(all)); } catch (e) { }
-    state.analysis.delete(session.id); state.tech.delete(session.id);
+    state.analysis.delete(session.id); state.tech.delete(session.id); state.steady.delete(session.id);
   }
+
+  const measure = (session, c, goal) => STA.cost.apply(session, STA.stint.apply(STA.handling.analyse(session, STA.stint.lapsFor(session, c, goal)), c, goal));
 
   function analysisFor(session) {
     const goal = goalFor(session);
     if (!state.analysis.has(session.id) || state.analysis.get(session.id).goal !== goal) {
       const c = stintFor(session);
-      state.analysis.set(session.id, STA.cost.apply(session, STA.stint.apply(STA.handling.analyse(session, STA.stint.lapsFor(session, c, goal)), c, goal)));
+      state.analysis.set(session.id, measure(session, c, goal));
     }
     const an = state.analysis.get(session.id);
     const sim = session.meta.sim, car = session.meta.car;
@@ -120,7 +122,35 @@
     const merged = STA.feel.merge(an, notes);
     if (!an.pace) an.pace = STA.pace.profile(session, an.balance ? an.balance.gmax : null) || {};
     const pace = an.pace.t ? { shares: STA.pace.shares(an.pace), track: session.trackName, when: session.meta.recordedAt } : null;
-    return { an, merged, notes, outcomes, know, pace, adv: STA.advisor.advise(merged, session.setup, { ideas: notes.ideas, pace, learned: know.links, lapEvidence: know.lapEvidence, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes }) };
+    const opts = { ideas: notes.ideas, pace, learned: know.links, lapEvidence: know.lapEvidence, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes };
+    return { an, merged, notes, outcomes, know, pace, opts, adv: STA.advisor.advise(merged, session.setup, opts) };
+  }
+
+  const STEP_MS = 250;
+  function steadyWork(session, an) {
+    let w = state.steady.get(session.id);
+    if (!w || w.goal !== an.goal) state.steady.set(session.id, w = { goal: an.goal, todo: an.laps.length > 1 ? an.laps.slice() : [], of: an.laps.length, list: [], timer: 0 });
+    const run = (limit) => {
+      const t0 = performance.now();
+      while (w.todo.length && performance.now() - t0 < limit) w.list.push(STA.steady.without(session, w.todo.shift(), () => {
+        const x = measure(session, STA.stint.compare(session), w.goal); x.pace = STA.pace.profile(session, x.balance ? x.balance.gmax : null) || {}; return x; }));
+    };
+    const later = () => { w.timer = setTimeout(() => {
+      w.timer = 0;
+      if (state.steady.get(session.id) !== w) return;
+      run(1);
+      if (state.tab === 'advice' && state.activeId === session.id) { if (w.todo.length) { const el = document.getElementById('steady-count'); if (el) el.textContent = w.list.length + ' of ' + w.of; } else renderAll(); }
+      if (w.todo.length) later();
+    }, 0); };
+    if (w.todo.length && !w.timer) { run(STEP_MS); if (w.todo.length) later(); }
+    return w;
+  }
+
+  function steadyFor(session, skip) {
+    const { an, adv, notes, opts } = analysisFor(session), w = steadyWork(session, an);
+    if (w.todo.length) return { checking: true, done: w.list.length, of: w.of, laps: an.laps.length, first: [], later: [], pending: [] };
+    const drops = w.list.map((x) => STA.advisor.advise(STA.feel.merge(x, notes), session.setup, Object.assign({}, opts, { pace: x.pace.t ? { shares: STA.pace.shares(x.pace), track: session.trackName, when: session.meta.recordedAt } : null })).suggestions);
+    return STA.steady.judge(adv.suggestions, drops, an.laps.length, skip);
   }
 
   function planFor(session) {
@@ -304,7 +334,7 @@
   function closeSession(id) {
     state.sessions = state.sessions.filter((x) => x.id !== id);
     for (const e of state.overlay.filter((e) => e.sid === id)) removeLap(e.sid, e.lap);
-    state.analysis.delete(id); state.tech.delete(id); state.ground.delete(id);
+    forget({ id });
   }
 
   async function openCombo(key, onlyEntry) {
@@ -397,7 +427,7 @@
     say('ok', 'Imported ' + r.setups + ' setups and ' + r.sessions + ' session summaries from ' + file.name + '.');
   }
 
-  function forget(session) { state.analysis.delete(session.id); state.tech.delete(session.id); state.ground.delete(session.id); if (state.stint) state.stint.delete(session.id); state.line = null; }
+  function forget(session) { state.analysis.delete(session.id); state.tech.delete(session.id); state.ground.delete(session.id); state.steady.delete(session.id); if (state.stint) state.stint.delete(session.id); state.line = null; }
 
   async function storeSummary(session) {
     const summary = STA.session.summaryOf(session);
@@ -671,5 +701,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, groundFor, rebuildMap, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, steadyFor, forget, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, groundFor, rebuildMap, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);

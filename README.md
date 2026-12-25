@@ -604,12 +604,17 @@ way out. Brake bias and engine braking act on the way in. The app holds this as 
 table (`SHIFT` in `js/analysis/advisor.js`) and checks every change against the balance
 measured in the other parts of the corner:
 
-- A change that would add understeer where the front already pushes, loosen the rear
-  where it already slides, or take traction from a rear that steps out on the throttle is
-  **left out on purpose**, and listed under the changes with the reason ("Soften the rear
-  anti-roll bar: would add understeer mid-corner, where the front already pushes (+41%)").
-- The check is relative: a serious problem can still be bought with a small cost elsewhere.
-- What you felt counts as much as what was measured.
+- **Harm lowers the rank.** The harm is the size of the problem it adds to, times how much of
+  the change acts there. A change's score is multiplied by 1 minus harm over the size of the
+  problem it cures, and among the usual answers the one that costs least comes first. One that
+  gives back more than 70% of what it cures is never a first choice.
+- From 0.4 of the problem it cures the harm is said on the change ("Side effect") and the
+  change is not ticked by default.
+- **Three things are still left out on purpose**, and listed with the reason ("Soften the rear
+  anti-roll bar: would add understeer mid-corner, where the front already pushes (+41%), and
+  that is the bigger problem"): from the same 0.4, a change that adds to a problem bigger than
+  the one it cures, or to anything you said you felt; and always one that harms at least as
+  much as it cures.
 - A floor that hits the ground or a locking wheel still has to be fixed, so those changes
   are kept and the side effect is shown on them instead. They are not ticked by default.
 - If you want a left-out change anyway, add it as your own idea: it is weighed against
@@ -620,9 +625,9 @@ track, in the order they were driven) the app works out how each setting has mov
 
 - The same change is **not offered a third time in a row** when the problem it is for has
   not shrunk by a third since before the first. The next route is offered instead.
-- A change made earlier is **offered back** when the part of the corner it pushes on has
-  got worse since ("Rear anti-roll bar went from 4 to 2, and since then mid-corner
-  understeer has gone from +10% to +41%"). This comes before anything new.
+- A usual answer that takes an earlier change back is **marked as such** when the part of the
+  corner it pushes on has got worse since ("Rear anti-roll bar went from 4 to 2, and since then
+  mid-corner understeer has gone from +10% to +41%"). It wins a close call and nothing more.
 - For a slide that starts with the driver's feet, **three steps without it shrinking** end
   the setup changes for it: the app says the car is not what causes it and gives the
   driving advice instead.
@@ -779,8 +784,8 @@ you will run.
 
 On the real recordings: the BMW M Hybrid V8 at Sebring goes from +52% mid-corner push at
 the start of a 14-lap run to −39% on slow-corner exits at the end, with rear sliding rising
-in every part of the corner; the race advice leaves out every change that would loosen the
-rear and tags the brake-bias change as for late in the run. The F4 at Tsukuba (pit wear
+in every part of the corner; the race advice (as it was before 25 December 2026) left out
+every change that would loosen the rear and tagged the brake-bias change as for late in the run. The F4 at Tsukuba (pit wear
 readings) wears its left tyres faster than its right ones. The LMU file has the live wear
 (fronts 1.4 times as fast as the rears) but only four clean laps, too few to compare.
 
@@ -1039,7 +1044,50 @@ and problem agreed with the record 58% of the time. After the change, on the sam
 
 So the advice turns round less. It is not shown to be quicker (53% right before, 54% after), and it
 is no steadier between two halves of one run: that comes from few laps and from the side-effect
-check, which this did not touch.
+check. The next section is about those.
+
+## A change has to hold up with any one lap left out
+
+Most runs are short, and one lap can decide the pick. So the app repeats the analysis and the
+advice once for each lap it used, with that lap left out.
+
+- A change among the first three stays under **Do next** only if it is among the first three
+  every time. The others go to **Needs more laps**, closed, right below.
+- With one lap nothing can be checked, and the app says so and asks for more laps on the same
+  setup. It also says so when no change holds up.
+- Your own ideas and settings outside the rules are always shown.
+- Under six laps a line says how many laps the changes rest on. Six, because in the test below
+  that is where surviving meant most.
+- A long run takes a few seconds; the page shows how far it is and stays usable.
+
+Together with the softer side-effect check (see "Keeping one fix from causing the next problem"),
+on the owner's 109 runs, 71 of which could be split into two halves of alternate laps
+(25 December 2026):
+
+| | Before | After |
+| :- | :- | :- |
+| A change under Do next is in the other half's first three | 48% | 70% |
+| The first change under Do next agrees between the halves (58 of 71 show one in both) | 37% | 60% |
+| Do next reverses a setting from one run to the next | 6% | 1% |
+| Changes under Do next, per run | 3.0 | 1.5 |
+| Runs with nothing under Do next | 0 | 16, eight of them with one lap |
+| Changes offered that add to a bigger problem than they cure | 3 | 3 |
+| Offered changes against the stopwatch, right and wrong | 63 and 55 | 63 and 55 |
+
+What that does and does not show:
+
+- **Most of the gain comes from showing fewer changes and from the softer check.** The old advice
+  cut to the same number of changes reaches 55%; the new advice cut to the same number by rank
+  alone reaches 67%. Leaving laps out adds the last three points, which is within chance. What it
+  does add is a reason for how many to show, run by run.
+- **By laps used:** 35 of 39 surviving changes came back with six laps or more, 26 of 42 with
+  three, 76 of 116 with two. There were only four with four or five laps.
+- **The whole list is no steadier**: its first change agrees between the halves in 38% of runs,
+  from 37%.
+- **Steadier is not quicker.** The changes under Do next are right 15 times and wrong 14.
+- A first version of the softer check scored one point higher and offered 62 changes that added to
+  a bigger problem, and 74 that added to something felt when feel notes were tried on every run.
+  That is what the check was made to prevent, so those stay out.
 
 ## How the advice is laid out
 
@@ -1057,10 +1105,10 @@ shown first, and no preamble.
 2. **Do next**: at most three numbered changes. Each leads with the action, written as the
    setting and its new value where that can be worked out (`Brake bias: 57.0% → 57.5%`),
    then one line for what it fixes and at most one caveat. "More" under a change holds how it
-   works, what it costs, every other note, and "Contest this change". Further changes sit
-   under "More changes (n)".
-3. One closing line: save the ticked changes, drive 3 to 5 laps (with the minutes that takes
-   at your pace), load the run.
+   works, what it costs, every other note, and "Contest this change". Changes that hang on a
+   single lap sit under "Needs more laps (n)", further ones under "More changes (n)".
+3. One closing line: save the ticked changes, drive 6 or more clean laps (with the minutes that
+   takes at your pace), load the run.
 4. **Or change the driving**: at most two things to do from the seat.
 5. Everything else in closed sections that say what is inside and how many: "Not offered, and
    why" (left out on purpose, no setup route left, contested, marked not possible), "What the
@@ -1648,7 +1696,8 @@ tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
     js/analysis/          handling analysis, advice rules, driving technique, what the
                           driver felt (feel.js), tyre temperatures (tyres.js), fuel and
                           tyre wear over a run (stint.js), learning from earlier
-                          sessions, the three-run plan (plan.js), ground strikes
+                          sessions, the three-run plan (plan.js), changes that
+                          hold up lap by lap (steady.js), ground strikes
                           (ground.js), baseline
     js/io/recorder.js     talks to the iRacing recorder on this PC
     recorder/             the iRacing recorder (PowerShell, Windows), with a built-in self-test

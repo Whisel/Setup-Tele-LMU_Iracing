@@ -36,7 +36,7 @@ test('why the rear slides is read from the pedals, and the three views of a thro
   assert.ok(AD.ruleFor({ kind: 'wheelspin', axle: 'rear' }).some((x) => x.role === 'diffPower' && x.dir === '+'), 'one wheel spinning up on a car that stays in line still is');
 });
 
-test('a change is left out when it would push another part of the corner further the way it already leans', () => {
+test('a change that would push another part of the corner further is left out when that is the bigger problem', () => {
   const setup = setupOf();
   assert.deepStrictEqual(AD.shiftOf('arb', 'rear', '-'), [0.6, 1, 0.8], 'a softer rear bar adds understeer in every part of the corner');
   assert.deepStrictEqual(AD.shiftOf('slowBump', 'rear', '-').map((x) => +x.toFixed(1)), [0.3, 0, 0.5], 'a damper only while the car is still moving on its springs');
@@ -56,8 +56,8 @@ test('a change is left out when it would push another part of the corner further
   const adv = AD.advise(an, setup, {});
   assert.deepStrictEqual(adv.suggestions.map((x) => x.blockKey), ['arb|front|-', 'tc||+', 'spring|front|-', 'pressure|rear|-', 'toe|rear|+']);
   const out = adv.held.find((h) => h.finding === 'Rear wheelspin under power').items;
-  assert.deepStrictEqual(out.map((i) => i.title), ['Soften the rear anti-roll bar', 'Stiffen the front anti-roll bar', 'Soften the rear springs', 'Stiffen the front springs']);
-  assert.ok(out.every((i) => /^would add understeer mid-corner/.test(i.why)));
+  assert.deepStrictEqual(out.map((i) => i.title), ['Soften the rear anti-roll bar', 'Soften the rear springs']);
+  assert.ok(out.every((i) => i.why === 'would add understeer mid-corner, where the front already pushes (+41%), and that is the bigger problem'), JSON.stringify(out));
 
   const neutral = AD.advise({ findings: [osExit()], balance: { matrix: matrix(0.02, 0.08, 0) } }, setup, { contested: new Map([['tc||+', { reason: 'none' }], ['toe|rear|+', { reason: 'none' }], ['camber|rear|+', { reason: 'none' }], ['pressure|rear|-', { reason: 'none' }]]) });
   assert.ok(neutral.suggestions.some((x) => x.blockKey === 'arb|rear|-'), neutral.suggestions.map((x) => x.blockKey).join(', '));

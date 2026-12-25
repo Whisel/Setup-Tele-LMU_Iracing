@@ -712,9 +712,11 @@
     const plan = A().planFor(s) || {}, pst = plan.state, pkg = plan.settled && plan.settled.items.length ? plan.settled : null;
     const pkgKeys = new Set(pkg ? pkg.items.map((it) => it.role + '|' + (it.axle || '')) : []);
     const byPkg = advAll.suggestions.filter((x) => x.role && pkgKeys.has(x.role + '|' + (x.axle || '')));
-    const adv = byPkg.length ? Object.assign({}, advAll, { suggestions: advAll.suggestions.filter((x) => byPkg.indexOf(x) < 0).map((x, i) => Object.assign({}, x, { rank: i + 1 })) }) : advAll;
-    const byDefault = new Set(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => x.key));
-    const checked = ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(Array.from(byDefault, (k) => [k, true])));
+    const sd = A().steadyFor(s, (x) => x.role && pkgKeys.has(x.role + '|' + (x.axle || ''))), rankOf = new Map(sd.first.concat(sd.pending, sd.later).map((x, i) => [x.key, i + 1]));
+    const ranked = (list) => list.map((x) => Object.assign({}, x, { rank: rankOf.get(x.key) })), first = ranked(sd.first), later = ranked(sd.later), pending = ranked(sd.pending);
+    const adv = Object.assign({}, advAll, { suggestions: first.concat(pending, later) });
+    const byDefault = new Set(first.filter((x) => x.primary && !x.sideEffect && !x.conflict).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => x.key));
+    const checked = sd.checking ? {} : ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(Array.from(byDefault, (k) => [k, true])));
     const again = () => { ui().contestOpen = null; ui().adviceChecked = null; render(); };
     const st = A().stintFor(s), goal = an.goal || 'qualifying', run = runOf(s);
     const typical = run.typical || s.bestLap.time;
@@ -814,7 +816,7 @@
           h('p', { class: 'reason', text: reason }),
           lineText ? h('p', { class: 'line-note', text: lineText }) : null,
           caveat ? tagEls([caveat]) : null,
-          more('card-' + x.key, 'More', [
+          more((expanded ? 'open-card-' : 'card-') + x.key, 'More', [
             h('p', { class: 'why' }, ['Now ', h('b', { text: x.current }), ' · ' + x.title + (x.amount ? ' · ' + x.amount : '') + (x.fix ? ' · ' + x.effect : (x.targetKey === 'pace' ? ' · For: ' : ' · Fixes: ') + found.join('; ') + (x.cost ? ' · Cost: ' + lower(x.cost) : ''))]),
             x.fix ? null : h('p', {}, [h('b', { text: 'How it works: ' }), x.effect]),
             rest.length ? tagEls(rest) : null,
@@ -839,16 +841,21 @@
       lineSaid = true;
       return 'Line: you also ' + Array.from(by, ([k, names]) => LINE_SAY[k] + ' ' + andList(names)).slice(0, 2).join('; and ') + '.';
     }
-    const order = adv.suggestions.filter((x) => byDefault.has(x.key)).concat(adv.suggestions.filter((x) => !byDefault.has(x.key)));
-    const first = order.slice(0, 3), later = order.slice(3);
     const nameIn = h('input', { type: 'text', class: 'text', value: (s.setup ? s.setup.name : 'Setup') + ' – revised', 'aria-label': 'Name for the revised setup' });
     const doNext = [h('h2', { text: 'Do next' })];
     if (!s.setup) doNext.push(h('p', { class: 'empty', text: 'This file has no setup, so no change can be offered. The findings are under "What the telemetry shows" below.' }));
+    else if (sd.checking) doNext.push(h('p', { class: 'finish', role: 'status' }, ['Checking which changes hold up with any one lap left out: ', h('span', { id: 'steady-count', class: 'num', text: sd.done + ' of ' + sd.of }), ' laps.']));
     else if (!adv.suggestions.length) doNext.push(h('p', { class: 'empty', text: an.findings.length ? 'No setup change is left for these findings on this car. ' + (adv.driving && adv.driving.length ? 'Change the driving instead (below), or allow' : 'Work on the driving (Driving technique tab), or allow') + ' a change again under "Not offered, and why".' : 'Nothing to fix in these laps. Keep this setup.' }));
+    const moreLaps = 'Drive ' + (sd.enough ? 'a few more' : 'at least ' + sd.want) + ' clean laps on this same setup (' + minutesFor(sd.want, typical) + '), then load the run.';
+    if (!first.length && pending.length) doNext.push(h('p', { class: 'finish need-laps' }, [h('b', { text: sd.laps < 2 ? 'One lap is not enough to choose a change. ' : 'No change holds up on these laps yet: leave out one lap and the pick changes. ' }), moreLaps]));
     if (first.length) doNext.push(h('div', { class: 'suggestions' }, first.map((x) => card(x, false))));
+    if (first.length && sd.firm.size && !sd.enough) doNext.push(h('p', { class: 'hint few-laps', text: 'These hold up with any one lap left out, but they rest on ' + sd.laps + ' laps. ' + sd.want + ' or more clean laps make them surer.' }));
+    if (pending.length) doNext.push(more('unsure-changes', 'Needs more laps (' + pending.length + ')', [
+      h('p', { class: 'hint', text: sd.laps < 2 ? 'There is only one lap to go on, so these cannot be checked.' : (pending.length === 1 ? 'This one drops' : 'These drop') + ' out of the first three when one of your ' + sd.laps + ' laps is left out, so a single lap decides.' + (first.length ? ' ' + moreLaps : '') }),
+      h('div', { class: 'suggestions' }, pending.map((x) => card(x, true)))]));
     if (later.length) doNext.push(more('more-changes', 'More changes (' + later.length + ')', [h('div', { class: 'suggestions' }, later.map((x) => card(x, true)))]));
     if (s.setup && adv.suggestions.length) {
-      doNext.push(h('p', { class: 'finish', text: 'Then: save the ticked changes, drive 3 to 5 laps (' + minutesFor(5, typical) + '), and load the run.' }));
+      if (first.length) doNext.push(h('p', { class: 'finish', text: 'Then: save the ticked changes, drive ' + sd.want + ' or more clean laps (' + minutesFor(sd.want, typical) + '), and load the run.' }));
       doNext.push(h('div', { class: 'actions' }, [nameIn, h('button', { class: 'btn', type: 'button', text: 'Save ticked changes as a new setup', onclick: async () => {
         const picked = adv.suggestions.filter((x) => checked[x.key]);
         if (!picked.length) return A().say('warn', 'No change is ticked. Tick at least one, then save.');
@@ -884,7 +891,7 @@
     for (const k of adv.held || []) for (const i of k.items) { const e = heldBy.get(i.why) || heldBy.set(i.why, { titles: new Set(), findings: new Set() }).get(i.why); e.titles.add(i.title); e.findings.add(lower(k.finding)); }
     const nHeld = Array.from(heldBy.values()).reduce((n, e) => n + e.titles.size, 0), nOut = adv.skipped.reduce((n, k) => n + k.items.length, 0);
     const nAll = nHeld + (adv.exhausted || []).length + nOut + STA.library.contested.list(sim, car).length + blockedList.length + byPkg.length;
-    const driveHint = adv.driving && adv.driving.length ? h('p', { class: 'hint', text: 'The changes for ' + adv.driving.map((d) => lower(d.finding)).join(' and ') + ' act only in that part of the corner. Nothing is offered that would trade them for understeer elsewhere.' }) : null;
+    const driveHint = adv.driving && adv.driving.length ? h('p', { class: 'hint', text: 'The changes for ' + adv.driving.map((d) => lower(d.finding)).join(' and ') + ' act mainly in that part of the corner. One that would add to a bigger problem elsewhere is left out.' }) : null;
     if (nAll || driveHint) rest.push(more('adv-out', 'Not offered, and why (' + nAll + ')', [
       driveHint,
       heldBy.size ? h('div', { class: 'skipped' }, [h('h3', { text: 'Left out on purpose' }),
@@ -939,7 +946,7 @@
     rest.push(more('run', 'Fuel and tyre wear', runPanel(s, st, adv)));
     if (s.setup) rest.push(limitsPanel(s, adv));
     const goalText = goal === 'race' && st.enough
-      ? 'Based on ' + an.lapNums.length + ' clean laps from the whole run. No change is offered that makes the ' + st.labels[0].toLowerCase() + ' or the ' + st.labels[1].toLowerCase() + ' worse.'
+      ? 'Based on ' + an.lapNums.length + ' clean laps from the whole run. A change that would add to a bigger problem at the ' + st.labels[0].toLowerCase() + ' or the ' + st.labels[1].toLowerCase() + ' is left out.'
       : 'Based on your fastest laps.' + (st.enough ? ' Problems that only show on a full tank are ranked down.' : '');
     rest.push(more('adv-how', 'How this was worked out', [h('p', { class: 'hint', text: goalText + ' ' + (an.lapNums.length === 1 ? 'Lap ' : 'Laps ') + an.lapNums.slice().sort((a, b) => a - b).join(', ') + ' · ' + car + ' at ' + s.trackName + '.' })]));
     view().appendChild(h('section', { class: 'panel sections' }, rest));
@@ -982,6 +989,7 @@
   function feelPanel(s, an, notes, adv) {
     const F = STA.feel, AD = STA.advisor, u = ui(), f = u.feelForm || (u.feelForm = { kind: 'understeer', phase: 'entry', band: 'all', amount: 1, axle: 'front' });
     const again = () => { u.adviceChecked = null; render(); };
+    const numberOf = (x) => { const y = adv.suggestions.find((z) => z.key === x.key); return y ? y.rank : 0; };
     const bal = F.BALANCE[f.kind], words = (x) => (x.amount === 2 ? 'a lot' : 'a little');
     const feltText = (x) => (x.kind === 'good' ? 'Felt good, no complaints' : (F.findingOf(x) || { title: x.kind }).title + (x.kind === 'balanced' ? '' : ', ' + words(x)));
     const opt = (list, now) => list.map(([v, t]) => h('option', { value: v, selected: String(v) === String(now), text: t }));
@@ -1026,7 +1034,7 @@
       const aim = x.for === 'pace' ? 'lap time' : x.for === 'none' ? 'just trying it' : (() => { const it = notes.felt.find((y) => F.feltKey(y) === x.for); return it ? lower(F.findingOf(it).title) : 'a feeling no longer noted'; })();
       return h('li', {}, [
         h('div', {}, [h('b', { text: t }), h('span', { class: 'evidence', text: ' · for ' + aim + ' ' }), v ? h('span', { class: 'tags' }, [h('span', { class: 'tag ' + v[0], text: v[1] })]) : null]),
-        j ? h('p', { class: 'why', text: j.reasons.join(' ') + (j.instead ? ' Instead: ' + lower(j.instead) + '.' : '') + (j.merged ? ' Number ' + j.merged.rank + ' below.' : '') + (j.alsoApp ? ' The app lists it too (number ' + j.alsoApp.rank + '), marked as working against this.' : '') }) : h('p', { class: 'why', text: s.setup ? 'Not a setting the app can check on this car.' : 'No setup in this file, so it cannot be checked.' }),
+        j ? h('p', { class: 'why', text: j.reasons.join(' ') + (j.instead ? ' Instead: ' + lower(j.instead) + '.' : '') + (j.merged && numberOf(j.merged) ? ' Number ' + numberOf(j.merged) + ' above.' : '') + (j.alsoApp && numberOf(j.alsoApp) ? ' The app lists it too (number ' + numberOf(j.alsoApp) + '), marked as working against this.' : '') }) : h('p', { class: 'why', text: s.setup ? 'Not a setting the app can check on this car.' : 'No setup in this file, so it cannot be checked.' }),
         h('button', { class: 'link', type: 'button', text: 'Remove', 'aria-label': 'Remove idea: ' + t, onclick: () => { STA.library.feel.removeIdea(s.id, i); again(); } }),
       ]);
     })) : h('p', { class: 'empty', text: 'No ideas noted for this run.' });
@@ -1061,7 +1069,7 @@
       return { summary: 'Did the last change work? The run before was in different weather', children: [h('p', { class: 'hint', text: 'The run before (' + A().whenText(rv.before.recordedAt) + ') was ' + wx(rv.before.weather) + '; this one is ' + wx(rv.after.weather) + '. Lap times and findings are not compared across weather. Drive the two setups in the same conditions to compare them.' })] }; }
     if (rv.sameSetup) return { summary: 'Did the last change work? Same setup as the run before', children: [h('p', { class: 'hint', text: 'Same setup as the run before (' + A().whenText(rv.before.recordedAt) + '). ' + laps(rv.before, rv.after) + '.' })] };
     const verdict = { helped: 'Helped', none: 'No clear difference', hurt: 'Worse' };
-    const again = () => { A().state.analysis.delete(s.id); ui().adviceChecked = null; render(); };
+    const again = () => { A().forget(s); ui().adviceChecked = null; render(); };
     const rows = rv.changes.map((c) => {
       const forWhat = c.targets.filter((t) => t.kind !== 'pace').map((t) => lower(t.title)).join('; ');
       const why = c.yours ? 'Your idea: ' + (c.why === 'pace' ? 'lap time' : c.why === 'none' ? 'just trying it' : forWhat || 'no reason given')
@@ -1281,7 +1289,7 @@
     const T = STA.tyres, sim = s.meta.sim, car = s.meta.car, win = info.win, W = STA.WHEELS;
     const cap = (t) => String(t).replace(/^./, (c) => c.toUpperCase());
     const name = (w) => cap(T.WHEEL_TEXT[W[w]]);
-    const again = () => { A().state.analysis.delete(s.id); render(); };
+    const again = () => { A().forget(s); render(); };
     const f = ui().tyreForm || (ui().tyreForm = {}), pub = T.published(sim, car, s.meta.carClass);
     const lo = h('input', { type: 'number', class: 'text num-in', min: 20, max: 200, step: 1, value: f.lo != null ? f.lo : win.lo, 'aria-label': 'Lowest working temperature, °C', oninput: (ev) => { f.lo = ev.target.value; } });
     const hi = h('input', { type: 'number', class: 'text num-in', min: 30, max: 240, step: 1, value: f.hi != null ? f.hi : win.hi, 'aria-label': 'Highest working temperature, °C', oninput: (ev) => { f.hi = ev.target.value; } });

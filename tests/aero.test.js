@@ -298,9 +298,19 @@ test('the opposite of a wing change held for the ground is not offered for anoth
   const adv = AD.advise({ findings: [loose, bottom('rear'), push] }, setup(), {});
   assert.deepStrictEqual(offered(adv, 'rearWing'), []);
   const items = adv.held.flatMap((h) => h.items);
+  assert.match(items.find((i) => i.title === AD.titleFor('rearWing', '-', 'rear')).why, /^would loosen the rear on corner entry, where it already slides, and that is the bigger problem$/);
+  assert.ok(adv.suggestions.some((x) => x.role === 'rideHeight' && x.axle === 'rear' && x.dir === '+'), JSON.stringify(adv.suggestions.map((x) => x.title)));
+});
+
+test('a wing change that costs less than it cures is still held as the opposite of one held for the ground', () => {
+  const loose = Object.assign(os('high'), { id: 'os-entry-high', phase: 'entry', title: 'Corner entry oversteer, high', severity: 0.9 });
+  const blocked = new Set(['arb', 'spring', 'rideHeight', 'camber', 'toe', 'brakeBias', 'frontAero', 'diffPreload']
+    .flatMap((r) => ['front', 'rear', null].flatMap((a) => ['+', '-'].map((d) => AD.blockKey(r, a, d)))));
+  const adv = AD.advise({ findings: [loose, bottom('rear'), us('high', { id: 'us-exit-high', phase: 'exit', title: 'Exit understeer, high', severity: 0.9 })] }, setup(), { blocked });
+  assert.deepStrictEqual(offered(adv, 'rearWing'), []);
+  const items = adv.held.flatMap((h) => h.items);
   assert.match(items.find((i) => i.title === AD.titleFor('rearWing', '+', 'rear')).why, GROUND);
   assert.match(items.find((i) => i.title === AD.titleFor('rearWing', '-', 'rear')).why, /^this is the opposite of the usual answer to corner entry oversteer, high, which is only held back for now$/);
-  assert.ok(adv.suggestions.some((x) => x.role === 'rideHeight' && x.axle === 'rear' && x.dir === '+'), JSON.stringify(adv.suggestions.map((x) => x.title)));
 });
 
 test('with the rear clear of the ground nothing is held as the opposite of a held change', () => {
