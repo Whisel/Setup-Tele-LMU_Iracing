@@ -19,21 +19,22 @@ test('the first suggestion is a front bar change with no evidence to argue with 
   assert.strictEqual(first.blockKey, 'arb|front|-');
 });
 
-test('the opposite change followed by faster laps: not offered, and held with lap: true', () => {
+test('the opposite change followed by faster laps: still offered, with the record said beside it', () => {
   const adv = advise({ lapEvidence: evidence(entry(first.role, first.axle, opposite)) });
-  assert.ok(!adv.suggestions.some((s) => s.blockKey === first.blockKey));
-  const item = adv.held.flatMap((h) => h.items).find((i) => i.title === first.title);
-  assert.ok(item, JSON.stringify(adv.held));
-  assert.strictEqual(item.lap, true);
-  assert.match(item.why, /opposite change .* followed by faster laps/);
+  const s = adv.suggestions.find((x) => x.blockKey === first.blockKey);
+  assert.ok(s, JSON.stringify(adv.held));
+  assert.match(s.lapAgainst, /opposite change .* followed by faster laps/);
+  assert.strictEqual(s.score, first.score);
+  assert.deepStrictEqual(adv.held.flatMap((h) => h.items).filter((i) => i.lap), []);
 });
 
-test('the same change followed by slower laps is held too', () => {
+test('the same change followed by slower laps is offered too, and says so', () => {
   const adv = advise({ lapEvidence: evidence(entry(first.role, first.axle, first.dir, { faster: 0, slower: 2, net: 0.6, trials: [{ word: 'slower', shared: 0 }, { word: 'slower', shared: 0 }] })) });
-  assert.ok(!adv.suggestions.some((s) => s.blockKey === first.blockKey));
-  const item = adv.held.flatMap((h) => h.items).find((i) => i.title === first.title);
-  assert.ok(item && item.lap === true, JSON.stringify(adv.held));
-  assert.match(item.why, /slower laps/);
+  const s = adv.suggestions.find((x) => x.blockKey === first.blockKey);
+  assert.ok(s, JSON.stringify(adv.held));
+  assert.match(s.lapAgainst, /slower laps/);
+  assert.strictEqual(s.score, first.score);
+  assert.deepStrictEqual(adv.held.flatMap((h) => h.items).filter((i) => i.lap), []);
 });
 
 test('both directions followed by faster laps: neither is held on that account', () => {
@@ -50,26 +51,15 @@ test('the same change followed by faster laps is offered and carries lapProven',
   assert.strictEqual(s.fromLaps, undefined, 'it comes from the finding, not from the lap record alone');
 });
 
-test('a setting no finding touches gets one more step with fromLaps: true', () => {
+test('a setting no finding touches gets no step from the lap record', () => {
   const adv = advise({ lapEvidence: evidence(entry('brakeBias', null, '+')) });
-  const s = adv.suggestions.find((x) => x.blockKey === 'brakeBias||+');
-  assert.ok(s, JSON.stringify(adv.suggestions.map((x) => x.blockKey)));
-  assert.strictEqual(s.fromLaps, true);
-  assert.deepStrictEqual(s.findingIds, []);
-  assert.ok(s.lapProven);
+  assert.deepStrictEqual(adv.suggestions.map((x) => x.blockKey), advise().suggestions.map((x) => x.blockKey));
+  assert.ok(!adv.suggestions.some((x) => x.blockKey === 'brakeBias||+'));
 });
 
 test('no extra step when the last trial was followed by slower laps', () => {
   const ev = evidence(entry('brakeBias', null, '+', { trials: [{ word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }, { word: 'slower', shared: 0 }] }));
   assert.ok(!advise({ lapEvidence: ev }).suggestions.some((s) => s.blockKey === 'brakeBias||+'));
-});
-
-test('no extra step when the trail has the same setting moved the same way three times', () => {
-  const ev = () => evidence(entry('brakeBias', null, '+'));
-  const trail = (dir, n) => new Map([['brakeBias|', { role: 'brakeBias', axle: null, dir, n }]]);
-  assert.ok(!advise({ lapEvidence: ev(), trail: trail('+', 3) }).suggestions.some((s) => s.blockKey === 'brakeBias||+'));
-  assert.ok(advise({ lapEvidence: ev(), trail: trail('+', 2) }).suggestions.some((s) => s.blockKey === 'brakeBias||+'), 'two steps is not yet a stop');
-  assert.ok(advise({ lapEvidence: ev(), trail: trail('-', 3) }).suggestions.some((s) => s.blockKey === 'brakeBias||+'), 'a different direction does not count');
 });
 
 test('a finding judged quicker keeps its cures, marked and ranked after the others', () => {
@@ -198,12 +188,13 @@ test('knowledge.lapEvidence: two changes made together count 0.5 each', () => {
 
 const atTrack = (e, track) => { e[1].tracks = { [STA.util.slug(track)]: Object.assign({}, e[1]) }; return e; };
 
-test('a wing change that paid at another track is not offered here; one that paid here is', () => {
-  const ev = (track) => evidence(atTrack(entry('rearWing', 'rear', '-'), track));
-  assert.ok(!advise({ lapEvidence: ev('Other Ring'), track: 'Test Ring' }).suggestions.some((s) => s.fromLaps));
-  const s = advise({ lapEvidence: ev('Test Ring'), track: 'Test Ring' }).suggestions.find((x) => x.fromLaps);
-  assert.ok(s && s.role === 'rearWing');
-  assert.match(s.lapProven, /at this track/);
+test('a wing change that paid at another track is not said to have paid here; one that paid here is', () => {
+  const fast = { id: 'us-mid-high', kind: 'understeer', phase: 'mid', band: 'high', title: 'Mid-corner understeer in fast corners', severity: 0.6, confidence: 'medium' };
+  const wing = (track) => advise({ lapEvidence: evidence(atTrack(entry('rearWing', 'rear', '-'), track)), track: 'Test Ring' }, fast).suggestions.find((x) => x.blockKey === 'rearWing|rear|-');
+  const away = wing('Other Ring'), here = wing('Test Ring');
+  assert.ok(away && here);
+  assert.strictEqual(away.lapProven, undefined);
+  assert.match(here.lapProven, /at this track/);
 });
 
 test('knowledge.lapEvidence keeps each change per track as well as for the car', () => {

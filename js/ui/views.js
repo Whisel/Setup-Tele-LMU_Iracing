@@ -295,6 +295,7 @@
       h('div', { class: 'panel-head' }, [h('h2', { text: p.a.session.trackName }),
         h('div', { class: 'tools' }, [mapViewSwitch('2d'), h('label', { class: 'mini' }, ['Colour the line by ', sel]), wheelSel, endSel, ...lineTools, h('button', { class: 'btn ghost', type: 'button', text: 'Reset view', onclick: () => map && map.resetView() })])]),
       h('div', { class: 'map-split' }, [useMode === 'ground' ? h('div', { class: 'map-main' }, [mapBox, readout]) : mapBox, h('div', { class: 'map-side' + (useMode === 'ground' ? ' wide' : '') }, [legendEl(md.legend), tyreHint, useMode === 'ground' ? groundPanel(p.a.session) : readout,
+        mapSource(p.a.session),
         h('p', { class: 'hint', text: 'Scroll to zoom, drag to move, double-click to fit. Move over the line to read the values at that point.' })])]),
     ]));
     const cols = p.laps.slice(0, 6);
@@ -499,6 +500,56 @@
     return w.known && w.category !== 'unknown' ? w.label : '';
   }
 
+  function outlineSvg(m, big) {
+    const o = m.outline; if (!o) return null;
+    const [x0, x1] = U.minMax(o.x), [y0, y1] = U.minMax(o.y), size = big ? 420 : 44, pad = big ? 22 : 3, k = (size - 2 * pad) / Math.max(1, x1 - x0, y1 - y0), n = o.x.length;
+    const X = (v) => +(pad + (v - x0) * k).toFixed(1), Y = (v) => +(pad + (y1 - v) * k).toFixed(1), w = Math.round((x1 - x0) * k + 2 * pad), t = Math.round((y1 - y0) * k + 2 * pad);
+    const pts = (f0, f1) => { const out = []; for (let i = Math.floor(f0 * n); i <= Math.ceil(f1 * n); i++) out.push(X(o.x[i % n]) + ',' + Y(o.y[i % n])); return out.join(' '); };
+    const parts = ['<polyline class="tm-line" points="' + pts(0, 1) + '"/>'].concat(m.corners.map((c) => '<polyline class="tm-corner" points="' + pts(c.f0, c.f1) + '"/>'));
+    if (big) m.corners.forEach((c, i) => { const q = Math.round(c.fa * n) % n, r = (q + n - 2) % n, s = (q + 2) % n, dx = o.x[s] - o.x[r], dy = o.y[s] - o.y[r], l = Math.hypot(dx, dy) || 1, side = c.dir === 'L' ? 1 : -1;
+      parts.push('<text class="tm-name" text-anchor="middle" x="' + (X(o.x[q]) + (side * dy / l) * 13).toFixed(1) + '" y="' + (Y(o.y[q]) + (side * dx / l) * 13 + 4).toFixed(1) + '">C' + (i + 1) + '</text>'); });
+    return h('span', { class: big ? 'tm-big' : 'tm-small', html: '<svg viewBox="0 0 ' + w + ' ' + t + '" width="' + w + '" height="' + t + '" role="img" aria-label="Map of ' + U.esc(m.track) + '">' + parts.join('') + '</svg>' });
+  }
+
+  const cornerCount = (m) => m.corners.length + ' corners' + (m.turns ? ' (iRacing lists ' + m.turns + ' turns)' : '');
+
+  function mapSource(s) {
+    const m = STA.tracks.get(s);
+    return m ? h('p', { class: 'hint map-source' }, [cornerCount(m).replace(/^./, (c) => c.toUpperCase()) + ' from this device\'s map of the track, the same for every run here. ',
+      h('button', { class: 'link', type: 'button', text: 'All track maps', onclick: () => { ui().mapOpen = m.id; A().state.tab = 'library'; A().renderAll(); const el = document.getElementById('track-maps'); if (el) el.scrollIntoView(); } })]) : null;
+  }
+
+  function trackMapsPanel() {
+    const maps = STA.tracks.list(); if (!maps.length) return null;
+    const q = U.slug(ui().mapFind || ''), openIds = new Set(A().state.sessions.map((s) => s.mapId));
+    const rows = maps.filter((m) => !q || U.slug(m.track).indexOf(q) >= 0).map((m) => {
+      const open = ui().mapOpen === m.id, cars = Object.values(m.cars), live = openIds.has(m.id);
+      return h('div', { class: 'combo' + (open ? ' open' : '') }, [
+        h('div', { class: 'combo-row tm-row' }, [
+          outlineSvg(m) || h('span', {}),
+          h('span', { class: 'combo-track', text: m.track }),
+          h('span', { class: 'combo-meta', text: A().simName(m.sim) + ' · ' + (m.length / 1000).toFixed(2) + ' km' }),
+          h('span', { class: 'combo-meta', text: cornerCount(m) }),
+          h('span', { class: 'combo-acts' }, [
+            h('button', { class: 'link', type: 'button', text: open ? 'Hide map' : 'Show map', 'aria-expanded': open ? 'true' : 'false', 'aria-label': (open ? 'Hide' : 'Show') + ' the map of ' + m.track, onclick: () => { ui().mapOpen = open ? null : m.id; render(); } }),
+            h('button', { class: 'link', type: 'button', text: live ? 'Rebuild' : 'Forget', 'aria-label': (live ? 'Rebuild' : 'Forget') + ' the map of ' + m.track, title: live ? 'Builds the map again from the runs that are open now.' : 'Removes this map. It is built again when you open a run at this track.', onclick: () => A().rebuildMap(m.id) }),
+          ]),
+        ]),
+        open ? h('div', { class: 'tm-open' }, [outlineSvg(m, true), h('div', {}, [
+          table([{ key: 'name', label: 'Corner' }, { key: 'dir', label: 'Turns' }, { key: 'from', label: 'From, m', num: true }, { key: 'to', label: 'To, m', num: true }, { key: 'deg', label: 'Angle, °', num: true }]
+            .concat(cars.map((c, k) => ({ key: 'v' + k, label: 'Slowest, ' + c.name + ', ' + A().speedUnit(), num: true }))),
+          m.corners.map((c, i) => Object.assign({ name: 'C' + (i + 1), dir: c.dir === 'L' ? 'Left' : 'Right', from: Math.round(c.f0 * m.length), to: Math.round(c.f1 * m.length), deg: c.deg }, Object.fromEntries(cars.map((c2, k) => ['v' + k, A().speed(c2.kmh[i] / 3.6).toFixed(0)]))))),
+          h('p', { class: 'hint', text: 'Built from ' + m.laps + (m.laps === 1 ? ' lap' : ' laps') + ' in ' + m.from + '.' + (m.laps < STA.tracks.SETTLED_LAPS ? ' A run with more laps will replace it.' : '') }),
+        ])]) : null,
+      ]);
+    });
+    return h('section', { class: 'panel', id: 'track-maps' }, [
+      h('div', { class: 'panel-head' }, [h('h2', { text: 'Track maps on this device' }), h('div', { class: 'tools' }, [maps.length > 6 ? h('input', { type: 'search', class: 'text', placeholder: 'Find a track', 'aria-label': 'Find a track map', value: ui().mapFind || '', onchange: (ev) => { ui().mapFind = ev.target.value; render(); } }) : null])]),
+      h('p', { class: 'hint', text: 'One map per track, stored by track name. Every lap of every run there uses the same corners, so C5 is always the same corner. The numbers are the app\'s own and can differ from the official turn numbers.' }),
+      ...(rows.length ? rows : [h('p', { class: 'empty', text: 'No stored map matches that name.' })]),
+    ]);
+  }
+
   function renderLibrary() {
     const st = A().state, L = st.lib, F = STA.folders;
     const tree = F.tree(L.entries, st.summaries), combos = [];
@@ -514,6 +565,7 @@
         h('div', { class: 'actions centre' }, [h('button', { class: 'btn', type: 'button', text: 'Add a telemetry folder', onclick: () => A().addFolder() })]),
         F.supported() ? null : h('p', { class: 'hint', text: 'This browser can read a folder for one visit only. Chrome and Edge can remember it.' }),
       ]));
+      const tm = trackMapsPanel(); if (tm) view().appendChild(tm);
       return;
     }
 
@@ -561,6 +613,7 @@
       })))))));
     }
 
+    const tmPanel = trackMapsPanel(); if (tmPanel) view().appendChild(tmPanel);
     const state = { ready: '', locked: 'needs your OK to be read again', offline: 'picked for one visit: pick it again to open its files' };
     const count = (id) => L.entries.filter((e) => e.folderId === id && e.kind === 'run' && !e.error).length;
     const bad = L.entries.filter((e) => e.error);
@@ -660,7 +713,7 @@
     const pkgKeys = new Set(pkg ? pkg.items.map((it) => it.role + '|' + (it.axle || '')) : []);
     const byPkg = advAll.suggestions.filter((x) => x.role && pkgKeys.has(x.role + '|' + (x.axle || '')));
     const adv = byPkg.length ? Object.assign({}, advAll, { suggestions: advAll.suggestions.filter((x) => byPkg.indexOf(x) < 0).map((x, i) => Object.assign({}, x, { rank: i + 1 })) }) : advAll;
-    const byDefault = new Set(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict && !x.lapAgainst).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => x.key));
+    const byDefault = new Set(adv.suggestions.filter((x) => x.primary && !x.sideEffect && !x.conflict).slice(0, 2).concat(adv.suggestions.filter((x) => x.yours && x.ideaVerdict === 'good')).map((x) => x.key));
     const checked = ui().adviceChecked && ui().adviceFor === s.id ? ui().adviceChecked : (ui().adviceFor = s.id, ui().adviceChecked = Object.fromEntries(Array.from(byDefault, (k) => [k, true])));
     const again = () => { ui().contestOpen = null; ui().adviceChecked = null; render(); };
     const st = A().stintFor(s), goal = an.goal || 'qualifying', run = runOf(s);
@@ -710,7 +763,7 @@
     const card = (x, expanded) => {
       const tags = [];
       let caveat = null;
-      const lapTag = x.lapAgainst ? ['warn', x.lapInside ? 'Your own direction: ' + x.lapAgainst : 'Against your lap record: ' + x.lapAgainst + '. Offered because the problem is measured or felt.'] : null;
+      const lapTag = x.lapAgainst ? ['warn', x.lapInside ? 'Your own direction: ' + x.lapAgainst : 'Against your lap record: ' + x.lapAgainst + '.'] : null;
       const insteadTag = x.alternativeTo ? ['warn', 'Instead of: ' + x.alternativeTo.join('; ')] : x.insteadOf ? ['warn', 'Instead of: ' + x.insteadOf] : null;
       if (insteadTag) tags.push(insteadTag);
       if (x.yours) tags.push(x.ideaVerdict === 'try' ? ['warn', 'Your idea: worth one run'] : ['good', 'Your idea']);
@@ -724,8 +777,8 @@
       const sideTag = x.sideEffect ? ['warn', 'Side effect: ' + x.sideEffect] : null;
       if (sideTag) tags.push(sideTag);
       if (x.when === 'start' || x.when === 'end') tags.push(['warn', whenTag(x.when, st)]);
-      if (x.bigger) tags.push(['warn', 'Bigger step: one was too small last time']);
-      if (x.historyText) tags.push([x.demoted ? 'bad' : 'good', x.historyText]);
+      if (x.historyText) tags.push([x.record < 0 ? 'bad' : 'good', x.historyText]);
+      if (x.byPast) tags.push(['', 'Close call: placed by your own runs']);
       const conflictTag = x.conflict ? ['warn', 'Works against: ' + x.conflict.join('; ')] : null;
       if (conflictTag) tags.push(conflictTag);
       for (const note of linkNotes(s.setup, x)) tags.push(['warn', note]);
@@ -1042,13 +1095,13 @@
       rows.length ? table([{ key: 'change', label: 'Changed' }, { key: 'why', label: 'What it was for' }, { key: 'got', label: 'Lap time and effect' }, { key: 'verdict', label: 'Result' }, { key: 'think', label: 'What the app makes of it' }], rows, { cls: 'review' })
         : h('p', { class: 'empty', text: 'Only settings the app does not judge changed (fuel, gearing, cooling).' }),
       rv.bonus.length ? h('ul', { class: 'plain gains' }, rv.bonus.map((b) => h('li', {}, [h('b', { text: 'Unexpected gain: ' }), lower(b.title) + ' ' + b.text + ', with nothing aimed at it. Credited to ' + b.credit.map(titleOf).join('; ') + '. ' +
-        (b.credit.length === 1 ? 'Now offered for this problem on this car.' : 'Shared between ' + b.credit.length + ' changes, so it needs a second run to count.')]))) : null,
+        (b.credit.length > 1 ? 'Shared between ' + b.credit.length + ' changes. ' : '') + (rv.counted ? 'Used only to choose between close calls.' : 'Not counted: too many changes at once.')]))) : null,
       drive.length ? h('div', { class: 'skipped' }, [
         h('h3', { text: 'Try from the seat' }),
         h('ul', { class: 'plain' }, drive.map((c) => h('li', {}, [h('b', { text: c.targets[0].title + ': ' }), STA.technique.forTargets(c.targets).slice(0, 2).join(' ')]))),
         h('button', { class: 'link', type: 'button', text: 'Open driving technique', onclick: () => { st.tab = 'technique'; A().renderAll(); } }),
       ]) : null,
-      h('p', { class: 'hint', text: (rv.changes.length > 1 ? rv.changes.length + ' changes at once, so the result is shared between them. ' : '') + (lap.noise > 0.006 ? 'Lap times in these runs vary a lot, which weakens this. ' : '') + 'One comparison is weak evidence.' }),
+      h('p', { class: 'hint', text: (rv.changes.length > 1 ? rv.changes.length + ' changes at once, so the result is shared between them. ' : '') + (rv.counted ? '' : 'A run counts toward later advice only when at most ' + STA.learning.FEW_CHANGES + ' settings changed. ') + (lap.noise > 0.006 ? 'Lap times in these runs vary a lot, which weakens this. ' : '') + 'One comparison is weak evidence.' }),
     ] };
   }
 

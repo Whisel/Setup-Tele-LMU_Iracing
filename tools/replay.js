@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path');
 const STA = require(path.join(__dirname, '..', 'tests', 'helpers', 'load.js'));
 const DIR = process.argv[2];
 if (!DIR || !process.argv[3]) { console.error('usage: node tools/replay.js <folder> "<file-name prefix>" ["<substring>"]'); process.exit(2); }
-async function ibt(f) { const buf = fs.readFileSync(f); const raw = await STA.ibt.read(buf, { want: STA.session.IBT_WANT }); return STA.session.fromIbt(raw, { name: path.basename(f) }); }
+async function ibt(f) { const buf = fs.readFileSync(f); const raw = await STA.ibt.read(buf, { want: STA.session.IBT_WANT }); const s = STA.session.fromIbt(raw, { name: path.basename(f) }); if (STA.tracks) STA.tracks.apply(s); return s; }
 const files = (prefix) => fs.readdirSync(DIR).filter((n) => n.startsWith(prefix) && n.endsWith('.ibt')).sort((a, b) => a.slice(-23).localeCompare(b.slice(-23))).map((n) => path.join(DIR, n));
 const U = STA.util, AD = STA.advisor, L = STA.learning;
 const prefix = process.argv[3], only = process.argv[4] || '';

@@ -298,6 +298,49 @@ It is drawn on the page's ordinary canvas with no 3D library (a full redraw take
 4 ms for a 4.7 km lap), so it works from a double-clicked `index.html` like the rest of
 the app.
 
+## One map per track
+
+Corners used to be found again in every file, from the cornering force on its best lap. On the
+owner's recordings the corner count changed from run to run at 12 of 14 tracks, so "C7" in one
+run could be another corner in the next. Now each track has one stored map.
+
+- **Stored by track name.** The map is kept on this device (browser storage) under the sim and
+  the track name with its layout. The length has to agree within 1%, and in iRacing the track id
+  too, or the run gets a map of its own.
+- **The same for every lap and run.** Opening a run at a known track looks the map up instead of
+  finding corners again. Every run there gets the same corners, the same length and the same
+  zero point for position, so laps from different files line up by distance and on the map.
+- **Built from curvature.** Speed and cornering force give the road's curvature, which depends on
+  the track and far less on the lap. The median of up to 12 laps within 5% of the best is used. A corner is a
+  bend tighter than 350 m radius, at least 15 m long, turning at least 12 degrees; bends the
+  same way less than 25 m apart are one corner.
+- **It settles at three laps.** A map from one or two laps is replaced by the first run with
+  more, and open runs are brought up to date. After that it stays as it is until you rebuild it.
+- **Slow, medium or fast is kept per car**, from that car's slowest speed in each corner, so a
+  corner does not change group because one lap was slower.
+- **Where to see it.** Library, "Track maps on this device": outline, corners, length, each car's
+  slowest speeds, search, and Rebuild (or Forget when no run there is open). Maps are part of the
+  library export; an import never replaces a map you have.
+
+Checked on the owner's 137 recordings (25 December 2026): 14 tracks, 14 maps, in driven and in
+reverse order. Paths from two runs lay a median 1.7 m apart before (6.6 m at worst; 10.4 m in
+reverse order) and 0.6 m after (1.2 m at worst), which is the driven line itself. Looking a map
+up takes about 3 ms.
+
+Limits:
+
+- **The numbers are the app's own.** iRacing states a turn count, shown beside the map. It is the
+  same at 3 of 14 tracks (Mugello, Montreal, Okayama Short); elsewhere the app joins double
+  corners and leaves out gentle bends (Le Mans: 27 against 38). An equal count is not equal
+  numbering: the Montreal hairpin is C11 here and turn 10 officially, because the app counts a
+  kink before it.
+- **The first run with three laps decides the map.** Built from another run, it can have a corner
+  more or less at a few tracks (Sebring 17 to 19). On one device it stays the same.
+- **Records of closed runs keep the corners they were made with.** Records from before
+  25 December 2026 are not compared finding for finding with new ones; load those runs again.
+- **Le Mans Ultimate has no track id**, so name and length are the only check. The maps have
+  not been run on a real recording from it yet.
+
 ## Ground strikes on the map
 
 On the Track map tab, "Colour the line by" has "Ground strikes on this run" for any recording
@@ -874,7 +917,7 @@ The goal is a faster lap, so that is what every change is measured against.
   earlier run, or you say otherwise, taking wing off is read as "top speed and time on
   the straights" and judged on the trade: what the straights gained against what the
   fast corners and braking lost.
-- **The wing level gets its own entry under "Do next".** Every wing level run at this
+- **The wing level gets its own entry, below the measured problems.** Every wing level run at this
   track is kept with its lap time against the others. On a slower level it offers the step
   back toward the fastest one ("Wing 3 was 0.47 s a lap faster than 1 here"). On the
   fastest level it offers one more step the same way only while the other side is
@@ -937,26 +980,22 @@ kept. The app uses those records in three ways.
     telemetry. Without a note, the telemetry decides.
   - **Result**: helped, no clear difference, or worse.
   - **What the app makes of it** when the expectation was missed:
-    - right direction but too small (a bigger step is offered next time)
+    - right direction but too small
     - this setting does not drive the problem on this car (the next kind of setting is named)
     - it went the wrong way
     - your laps show a driving habit that produces the same problem
     - the problem got smaller but the lap did not get faster, so it was not what was costing time
 - **Unexpected gains.** When a problem got better and nothing was aimed at it, the change
-  is credited. One clean result (a single change) or two shared ones make it an answer the
-  app offers for that problem on that car, marked "Learned on this car". If it later fails
-  for that problem, the lesson is withdrawn.
+  is credited.
 - **What your runs have taught the app about this car.** The current understanding in
   plain sentences, each with a confidence level: what works and by how much, what does not,
   what was newly learned, and what a single change was worth in lap time.
-- **Suggestions re-ordered by results on this car.** Tallies are kept per change and per
-  problem, across all tracks. Changes that have helped move up. A change with two results
-  against it and none for it goes to the bottom, so the next alternative leads.
+- **History only breaks ties.** See the next section.
 - **Recurring problems shape the baseline.** A balance problem seen in two or more earlier
   sessions with a car is leaned against when a new baseline is built.
 
 The more before-and-after pairs the library holds, the more the order of suggestions
-reflects your car and your driving instead of general rules. To get clean evidence, change
+reflects your car where the rules call it close. To get evidence that counts, change
 one or two things at a time and keep loading the files, including runs where nothing
 changed.
 
@@ -966,6 +1005,41 @@ app cannot tell which one did what. It says so on the page when that applies. Wh
 learns is limited to what it can measure: which change moved which problem, in which
 direction, and whether one step was enough. It does not model the car, and it only knows
 why you changed something if the rules explain it or you noted it as your idea.
+
+## History only breaks ties
+
+Since 25 December 2026 (owner's decision) earlier runs do not add, remove or re-score a change.
+What is wrong on the car now decides; history only orders changes that are a close call.
+
+- **A close call** is changes of the same standing whose scores are within 0.1. Among those, one
+  with a good record goes first and one with a bad record last, tagged "Close call: placed by your
+  own runs". The record is still said beside every change it concerns.
+- **Only runs with at most two setup changes count.** With more, nobody can say which one did what.
+- **Taking an earlier change back** is marked as such when it is one of the usual answers to what
+  is wrong now. It is no longer offered for its own sake.
+
+Three things from earlier runs still act, because they stop the app going in circles:
+
+- a change made twice in a row for a problem that has not shrunk is not offered a third time for it;
+- three or more changes spent on a slide that starts with your feet end in driving advice;
+- a rear-wing experiment for lap time follows from the wing levels you have already tried. It is
+  never a first choice.
+
+Why. In a test on the owner's 109 runs, history changed the first suggestion in 59% of them, on
+230 verdicts of which 3 came from a run with a single change. The next verdict on the same change
+and problem agreed with the record 58% of the time. After the change, on the same runs:
+
+| | Before | After |
+| :- | :- | :- |
+| First suggestion changed by history | 59% | 18% |
+| A top-three setting reversed from one run to the next, setup changed between | 27% | 9% |
+| The same between two halves of one run | 15% | 8% |
+| The first suggestion agrees between two halves of one run | 41% | 37% |
+| Advice against the stopwatch, right and wrong | 68 and 60 | 64 and 55 |
+
+So the advice turns round less. It is not shown to be quicker (53% right before, 54% after), and it
+is no steadier between two halves of one run: that comes from few laps and from the side-effect
+check, which this did not touch.
 
 ## How the advice is laid out
 
@@ -1195,35 +1269,25 @@ can make it slower.
   follows every setting you move from run to run and compares this run with the run before
   the move began (typical lap, fuel taken out).
   - Quicker by more than your laps vary, and the run in which you made the move was not
-    itself a slower one: the setting is not turned round, by a rule or by "take that change
-    back". It appears under "Left out on purpose" with the figures ("you moved this the
-    other way, +0.5 mm → +0.0 mm, 2 steps, and your laps are quicker than before you did, by
-    0.99 s on a typical lap").
-  - Quicker, but by less than your laps vary: the suggestion stays, tagged "your own
-    direction", ranked down and not ticked.
-  - Not quicker: the rules stand, including a take-back.
+    itself a slower one: a suggestion to turn it round says so ("against your lap record", with
+    the figures) and loses a close call.
+  - Quicker, but by less than your laps vary: it is tagged "your own direction" and loses a
+    close call too.
+  - Not quicker, or more than two settings differ since then: nothing is said.
 - **What followed each change you made, over all your runs?** Every change between two runs
-  of the same car is kept with what the lap time did next, whatever the change was for. A
-  change made alone counts one; made with one other, a half; with two others, a third. The
+  of the same car is kept with what the lap time did next, whatever the change was for, when
+  at most two settings changed. A change made alone counts one; made with one other, a half. The
   typical lap has to move by more than the usual lap-to-lap scatter, and a gain only counts
   when it beats the best typical lap you had already set at that track (quicker than a poor
   run before it is getting back to where you were, not a gain).
   A loss likewise only counts when the run is slower than your usual pace there, not merely
   slower than one very good run.
-  - Counts adding up to two or more, with a net gain: the **opposite** change is left out,
-    and one more step of the change is offered as an experiment, unless a problem found on
-    these laps asks for the opposite.
-  - The same for a change that was followed by slower laps: it is not offered again.
-  - One to two: the change is still offered, tagged "against your lap record" and not ticked.
-  - Less than one (a change made once among others) says nothing.
+  - Counts adding up to one or more are said beside the change and decide a close call. No change
+    is left out or added because of them.
   - The latest result counts most: once a step in one direction is followed by slower laps,
     that direction no longer counts as having paid. When both directions paid (you were
     still finding time), the record says nothing and the rules stand.
   - Wing and gearing records count only at the track they were made at.
-- **What neither of those overrides.** A change is never left out on the lap record when the
-  problem it answers is measured to cost time on these laps, when you felt the problem, or
-  when it is not a balance trade (a floor hitting the ground still gets raised). It is then
-  offered with the record said beside it.
 - **Fuel between runs.** A lighter car is quicker whatever the setup. On the clean laps of
   the real recordings a litre was worth 0.027% of the lap (Ligier P320) and 0.025% (FIA F4);
   the BMW hybrid showed no slope. The app takes 0.03% per litre off the comparison in the
@@ -1285,7 +1349,7 @@ guessed at.
   hairpin on a short car.
 - **A rear that lets go on under 8% of a part of the corner raises no finding**, so a
   change that loosens it there is not held back.
-- **Records made before 16 December 2026 are not compared finding for finding** with new
+- **Records made before 25 December 2026 are not compared finding for finding** with new
   ones (the definitions changed). Load the earlier runs again for the app to learn from
   them; lap times are still compared.
 
@@ -1577,7 +1641,8 @@ tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
     js/io/ibt.js          iRacing .ibt reader
     js/io/yaml-lite.js    reader for the session info inside an .ibt
     js/io/lmu.js          LMU .duckdb reader
-    js/model/session.js   laps, distance grids, track map, corners
+    js/model/session.js   laps, distance grids, track map
+    js/model/trackmap.js  the stored map of each track and its corners
     js/model/setup.js     setups from both sims, roles, differences
     js/data/car-limits.js per-car limits for iRacing, with their sources
     js/analysis/          handling analysis, advice rules, driving technique, what the

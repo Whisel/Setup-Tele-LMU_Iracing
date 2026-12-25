@@ -242,8 +242,13 @@ test('a take-back of an earlier change is held while the front is close to the g
   assert.ok(items.length && items[0].aero === true && GROUND.test(items[0].why), JSON.stringify(adv.held));
 });
 
-test('a take-back of an earlier change is not checked against slow-corner understeer', () => {
-  assert.deepStrictEqual(offered(takeBack(us('low')), 'frontAero').map((x) => [x.dir, x.undo]), [['+', true]]);
+test('a take-back of an earlier change is held for slow-corner understeer like any usual answer', () => {
+  const adv = takeBack(us('low'));
+  assert.deepStrictEqual(offered(adv, 'frontAero'), []);
+  const item = adv.held.flatMap((h) => h.items).find((i) => i.title === AD.titleFor('frontAero', '+', 'front'));
+  assert.ok(item && item.aero === true, JSON.stringify(adv.held));
+  assert.match(item.why, MECHANICAL);
+  assert.deepStrictEqual(offered(takeBack(os('low')), 'frontAero').map((x) => [x.dir, x.undo]), [['+', true]]);
 });
 
 test('a finding with its own fixed option is not checked against a front close to the ground', () => {
@@ -317,11 +322,12 @@ const rewarded = (role, axle, dir) => {
   return new Map([[key, Object.assign({ tracks: { [STA.util.slug('Test Ring')]: own } }, own)]]);
 };
 
-test('one more step from the lap record is not offered when it pushes that end toward the ground', () => {
+test('the lap record alone adds no step, whether or not it pushes that end toward the ground', () => {
   for (const [role, axle] of [['frontAero', 'front'], ['rearWing', 'rear']]) {
-    const extra = (finding) => AD.advise({ findings: [finding] }, setup(), { lapEvidence: rewarded(role, axle, '+'), track: 'Test Ring' }).suggestions.filter((s) => s.fromLaps);
-    assert.deepStrictEqual(extra(bottom(axle === 'front' ? 'rear' : 'front')).map((s) => s.role), [role], role);
-    assert.deepStrictEqual(extra(bottom(axle)), [], role);
+    for (const end of ['front', 'rear']) {
+      const keys = (opts) => AD.advise({ findings: [bottom(end)] }, setup(), opts).suggestions.map((s) => s.blockKey).sort();
+      assert.deepStrictEqual(keys({ lapEvidence: rewarded(role, axle, '+'), track: 'Test Ring' }), keys({}), role + ' ' + end);
+    }
   }
 });
 

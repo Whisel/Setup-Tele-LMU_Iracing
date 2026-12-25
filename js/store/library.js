@@ -100,13 +100,14 @@
   async function removeSession(id) { await (await open()).del('sessions', id); }
 
   async function exportAll() {
-    return { app: 'setup-telemetry', version: 1, exportedAt: new Date().toISOString(), setups: await setups(), sessions: await sessions(), blocked: blockedAll(), feel: feelAll(), reasons: reasonsAll() };
+    return { app: 'setup-telemetry', version: 1, exportedAt: new Date().toISOString(), setups: await setups(), sessions: await sessions(), blocked: blockedAll(), feel: feelAll(), reasons: reasonsAll(), tracks: STA.tracks ? STA.tracks.all() : {} };
   }
   async function importAll(data) {
     if (!data || data.app !== 'setup-telemetry' || !Array.isArray(data.setups)) throw new Error('This is not a library export from this app.');
     const b = await open();
     for (const s of data.setups) if (s && s.id && Array.isArray(s.params)) await b.put('setups', s);
     for (const s of data.sessions || []) if (s && s.id) await b.put('sessions', s);
+    if (STA.tracks && data.tracks && typeof data.tracks === 'object') STA.tracks.importMaps(data.tracks);
     if (data.feel && typeof data.feel === 'object') {
       for (const sid of Object.keys(data.feel)) if (data.feel[sid] && Array.isArray(data.feel[sid].felt) && !feelAll()[sid]) feelAll()[sid] = data.feel[sid];
       feelSave();
@@ -125,7 +126,7 @@
     }
     return { setups: data.setups.length, sessions: (data.sessions || []).length };
   }
-  async function clearAll() { const b = await open(); await b.clear('setups'); await b.clear('sessions'); blocked.clear(); reasons.clear(); feel.clear(); }
+  async function clearAll() { const b = await open(); await b.clear('setups'); await b.clear('sessions'); blocked.clear(); reasons.clear(); feel.clear(); if (STA.tracks) STA.tracks.clear(); }
 
   let reasonsMem = null;
   function reasonsAll() {

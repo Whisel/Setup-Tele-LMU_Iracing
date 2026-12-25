@@ -66,7 +66,8 @@ test('each idea gets a verdict against the rules, the other problems, the limits
 
   const outcomes = new Map([['tc||+', { tried: 1, helped: 0, none: 0, hurt: 1, dead: 0, by: { 'oversteer|exit': { tried: 1, helped: 0, none: 0, hurt: 1, dead: 0 } } }]]);
   const burnt = judge({ role: 'tc', axle: null, dir: '+', for: 'oversteer|exit|low' }, { outcomes });
-  assert.deepStrictEqual([burnt.verdict, burnt.reasons[0]], ['against', 'Made corner exit oversteer in slow corners worse on this car before (1 of 1 run).']);
+  assert.strictEqual(burnt.verdict, 'try');
+  assert.ok(burnt.reasons.includes('Made corner exit oversteer in slow corners worse on this car before (1 of 1 run).'), JSON.stringify(burnt.reasons));
 
   const flat = setupFor((y) => y.replace('TractionControlSetting: 4', 'TractionControlSetting: 4'));
   for (const p of flat.params) if (p.role === 'tc') { p.hi = p.num; p.hiSrc = 'set by you'; }

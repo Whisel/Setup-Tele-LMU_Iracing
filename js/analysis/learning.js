@@ -16,7 +16,7 @@
   const targetText = (k) => TARGET_TEXT[k] || k;
   const lower = (t) => String(t || '').replace(/^./, (c) => c.toLowerCase());
 
-  const SNAPSHOT_V = 6;
+  const SNAPSHOT_V = 7;
 
   function snapshot(session, an, tech) {
     const all = session.laps.filter((l) => l.complete && l.valid), kept = STA.traffic ? STA.traffic.prefer(all) : { laps: all, basis: 'all', left: 0 };
@@ -360,6 +360,8 @@
     if (at >= 0) for (const e of out.values()) {
       e.lap = lapSince(e.then, mine[at]);
       e.own = lapSince(mine[e.iLast - 1], mine[e.iLast]);
+      const a = byId.get(e.then.setupId), b = byId.get(mine[at].setupId), ch = changesBetween(a, b);
+      e.made = ch.length + unjudged(a, b, ch);
     }
     return out;
   }
@@ -367,6 +369,7 @@
   const runs = (n) => (n === 1 ? '1 run' : n + ' runs');
   const sure = (n, clean) => (n >= 4 && clean ? 'high' : n >= 2 ? 'medium' : 'low');
 
+  const FEW_CHANGES = 2;
   function knowledge(summaries, setups, q, reasons, feel) {
     const stats = new Map(), links = new Map(), lapGains = [], judged = new Map();
     const active = () => {
@@ -388,14 +391,15 @@
     };
     for (const p of pairs(summaries, setups, { sim: q.sim, car: q.car })) {
       const j = judge(p.before, p.after, p.setupBefore, p.setupAfter, reasons && reasons[p.after.id], active(), feelPair(feel, p)), when = p.after.recordedAt || 0;
-      judged.set(p.after.id, Object.assign({ pair: p }, j));
+      const made = j.changes.length + j.others;
+      judged.set(p.after.id, Object.assign({ pair: p, counted: made <= FEW_CHANGES }, j));
+      if (made > FEW_CHANGES) continue;
       if (j.lap.rel != null) for (const c of j.changes) {
         const e = lapEv.get(c.key) || lapEv.set(c.key, { key: c.key, title: c.title, role: c.role, axle: c.axle || null, dir: c.dir, faster: 0, slower: 0, same: 0, net: 0, n: 0, trials: [], tracks: {} }).get(c.key);
         let word = j.lap.word === 'same' ? 'same' : c.time ? c.time.word : j.lap.word;
         const lv = level(p.after), margin = Math.max(0.0015, j.lap.noise / 2);
         if (word === 'faster' && lv && p.after.medianLap > lv.best * (1 - margin)) word = 'same';
         if (word === 'slower' && lv && p.after.medianLap < lv.typical * (1 + margin)) word = 'same';
-        const made = j.changes.length + j.others;
         const w = 1 / made, secs = c.time ? c.time.net : j.lap.after - j.lap.before;
         const tk = U.slug(p.after.track || ''), et = e.tracks[tk] || (e.tracks[tk] = { key: c.key, title: c.title, role: c.role, axle: c.axle || null, dir: c.dir, faster: 0, slower: 0, same: 0, net: 0, n: 0, trials: [] });
         const trial = { when: p.after.recordedAt || 0, track: p.after.track, word, secs, shared: made - 1, from: c.from, to: c.to };
@@ -426,7 +430,7 @@
 
     const relay = [];
     for (const [k, list] of live) for (const e of list) relay.push({ kind: 'new', when: e.when, confidence: sure(e.n, e.weight >= e.n),
-      text: 'New: ' + lower(e.title) + ' also cut ' + targetText(k) + ' (' + runs(e.n) + '). Now offered for it.' });
+      text: 'New: ' + lower(e.title) + ' also cut ' + targetText(k) + ' (' + runs(e.n) + ').' });
     for (const st of stats.values()) for (const k of Object.keys(st.by)) {
       const b = st.by[k], title = st.title, per = b.balance && b.tried ? ' About ' + Math.abs(Math.round(b.gain / b.tried * 100)) + ' points a run.' : '';
       const worth = b.timed && Math.abs(b.time / b.timed) >= 0.03 ? ' ' + sec(b.time / b.timed) + ' a lap ' + (b.time < 0 ? 'faster' : 'slower') + ' where it acts.' : '';
@@ -439,11 +443,11 @@
         }
         continue;
       }
-      if (b.helped && b.helped >= b.none + b.hurt) relay.push({ kind: 'works', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' works for ' + targetText(k) + ' (' + b.helped + ' of ' + runs(b.tried) + ').' + (b.gain > 0 ? per : '') + worth + ' Ranked higher.' });
-      else if (b.hurt && !b.helped) relay.push({ kind: 'fails', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' made ' + targetText(k) + ' worse (' + runs(b.tried) + ').' + (b.hurt + b.none >= 2 ? ' Listed last.' : '') });
-      else if (!b.helped && b.last === 'tooSmall') relay.push({ kind: 'size', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' moves ' + targetText(k) + ' the right way, but one step was too small. A bigger step is offered.' });
+      if (b.helped && b.helped >= b.none + b.hurt) relay.push({ kind: 'works', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' works for ' + targetText(k) + ' (' + b.helped + ' of ' + runs(b.tried) + ').' + (b.gain > 0 ? per : '') + worth });
+      else if (b.hurt && !b.helped) relay.push({ kind: 'fails', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' made ' + targetText(k) + ' worse (' + runs(b.tried) + ').' });
+      else if (!b.helped && b.last === 'tooSmall') relay.push({ kind: 'size', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' moves ' + targetText(k) + ' the right way, but one step was too small.' });
       else if (!b.helped && b.last === 'notTheLimit') relay.push({ kind: 'mixed', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' reduces ' + targetText(k) + ', but the lap was no faster (' + runs(b.tried) + '). That problem is not what is costing time.' });
-      else if (!b.helped) relay.push({ kind: 'fails', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' does not move ' + targetText(k) + ' (' + runs(b.tried) + ').' + (b.dead + b.hurt >= 2 ? ' Listed last.' : ' One more like this and it is listed last.') });
+      else if (!b.helped) relay.push({ kind: 'fails', when: b.when, confidence: sure(b.tried, b.clean), text: title + ' does not move ' + targetText(k) + ' (' + runs(b.tried) + ').' });
       else relay.push({ kind: 'mixed', when: b.when, confidence: 'low', text: title + ' is mixed for ' + targetText(k) + ' (' + b.helped + ' of ' + runs(b.tried) + ' helped).' });
     }
     for (const g of lapGains) relay.push({ kind: 'lap', when: g.when, confidence: 'low', text: g.title + ' on its own: lap ' + Math.abs(g.rel * 100).toFixed(2) + '% faster at ' + g.track + '.' });
@@ -455,8 +459,7 @@
       if (Math.abs(lead) < AD().LAP_HOLD || e.n < 2 || (lead > 0) !== (e.net < 0) || (lead > 0 ? last.word === 'slower' : last.word === 'faster')) continue;
       const per = Math.abs(e.net) / Math.max(1e-9, e.faster + e.slower);
       relay.push({ kind: lead > 0 ? 'works' : 'fails', when: last.when, confidence: e.trials.every((t) => !t.shared) ? sure(e.n, true) : 'low',
-        text: e.title + ': followed by ' + (lead > 0 ? 'faster' : 'slower') + ' laps on this car (' + sec(per) + ' a lap, ' + runs(e.n) + (e.trials.some((t) => t.shared) ? ', with other changes' : '') + '). '
-          + (lead > 0 ? 'The opposite is left out unless the problem it answers is measured to cost time.' : 'Left out unless the problem it answers is measured to cost time.') });
+        text: e.title + ': followed by ' + (lead > 0 ? 'faster' : 'slower') + ' laps on this car (' + sec(per) + ' a lap, ' + runs(e.n) + (e.trials.some((t) => t.shared) ? ', with another change' : '') + ').' });
     }
     relay.sort((a, b) => order[a.kind] - order[b.kind] || b.when - a.when);
     return { stats, links: live, relay, judged, lapEvidence: lapEv };
@@ -479,8 +482,8 @@
     const a = byId.get(before.setupId), b = byId.get(after.setupId);
     if (!a || !b) return null;
     const j = knowledge(summaries, setups, q, reasons, feel).judged.get(after.id) || judge(before, after, a, b, reasons && reasons[after.id], null, feelPair(feel, { before, after }));
-    return { before, after, setupBefore: a, setupAfter: b, changes: j.changes, lap: j.lap, bonus: j.bonus, pace: j.pace, sessions: mine.length, choices: intentChoices(before), feltBefore: !!(feel && feel[before.id] && feel[before.id].felt && feel[before.id].felt.length), feltAfter: !!(feel && feel[after.id] && feel[after.id].felt && feel[after.id].felt.length) };
+    return { before, after, setupBefore: a, setupAfter: b, changes: j.changes, lap: j.lap, bonus: j.bonus, pace: j.pace, sessions: mine.length, choices: intentChoices(before), feltBefore: !!(feel && feel[before.id] && feel[before.id].felt && feel[before.id].felt.length), counted: j.counted !== false, feltAfter: !!(feel && feel[after.id] && feel[after.id].felt && feel[after.id].felt.length) };
   }
 
-  STA.learning = { snapshot, changesBetween, unjudged, addresses, judge, pairs, trail, lapSince, lapVerdict, SNAPSHOT_V, outcomes, knowledge, review, intentChoices, targetKey, targetText };
+  STA.learning = { snapshot, changesBetween, unjudged, addresses, judge, pairs, trail, lapSince, lapVerdict, SNAPSHOT_V, FEW_CHANGES, outcomes, knowledge, review, intentChoices, targetKey, targetText };
 })(typeof window !== 'undefined' ? window : globalThis);

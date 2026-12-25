@@ -122,7 +122,7 @@
       trackConfig: wk.TrackConfigName && wk.TrackConfigName !== 'N/A' ? wk.TrackConfigName : '',
       car: drv.CarScreenName || drv.CarPath || 'Unknown car', carClass: drv.CarClassShortName || '', driver: drv.UserName || '',
       sessionType: sessType, recordedAt: ibt.header.startDate ? ibt.header.startDate * 1000 : (file && file.lastModified) || Date.now(),
-      trackLenHint: trackLen, maxRpm: parseFloat(di.DriverCarRedLine) || null, shiftRpm: parseFloat(di.DriverCarSLShiftRPM) || null, gears: parseInt(di.DriverCarGearNumForward, 10) || null, steerUnit: 'deg',
+      trackLenHint: trackLen, trackId: parseInt(wk.TrackID, 10) || null, trackTurns: parseInt(wk.TrackNumTurns, 10) || null, maxRpm: parseFloat(di.DriverCarRedLine) || null, shiftRpm: parseFloat(di.DriverCarSLShiftRPM) || null, gears: parseInt(di.DriverCarGearNumForward, 10) || null, steerUnit: 'deg',
       setupName: di.DriverSetupName || '', airTemp: wk.TrackAirTemp || '', trackTemp: wk.TrackSurfaceTemp || '',
       tyreLive: surfLive,
       tyreNote: surfLive ? 'Tyre surface temperatures, which iRacing records all the way round the lap. Pressures and wear only refresh in the pits.'
@@ -491,6 +491,11 @@
     if (!ref) return;
     const g = lapGrid(s, ref);
     s.corners = findCorners(g);
+    profileOf(s);
+  }
+
+  function profileOf(s) {
+    const g = lapGrid(s, s.refLap);
     let tot = 0, wot = 0, brk = 0, vmax = 0, tLow = 0, tMed = 0, tHigh = 0;
     const bandAt = new Uint8Array(g.n);
     for (const c of s.corners) for (let q = c.a; q <= c.b; q++) bandAt[q] = c.band === 'low' ? 1 : c.band === 'medium' ? 2 : 3;
@@ -537,5 +542,5 @@
     };
   }
 
-  STA.session = { IBT_WANT, runName, fromIbt, fromLmu, lapGrid, findCorners, cornerStats, deltaTime, onGrid, summaryOf, trackName, GRID_SCALARS, GRID_WHEELS };
+  STA.session = { IBT_WANT, runName, fromIbt, fromLmu, lapGrid, findCorners, cornerStats, deltaTime, onGrid, summaryOf, profileOf, trackName, GRID_SCALARS, GRID_WHEELS };
 })(typeof window !== 'undefined' ? window : globalThis);

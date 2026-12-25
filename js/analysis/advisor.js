@@ -379,16 +379,29 @@
 
   function againstStreak(trail, key, dir) {
     const e = trail && trail.get(key);
-    if (!e || e.dir === dir || !e.lap || (e.own && e.own.slower)) return null;
+    if (!e || e.dir === dir || !e.lap || (e.own && e.own.slower) || e.made > STA.learning.FEW_CHANGES) return null;
     const moved = 'you moved this the other way (' + e.from + ' → ' + e.to + (e.n > 1 ? ', ' + e.n + ' steps' : '') + ')';
     const by = e.lap.secs < 0 ? Math.abs(e.lap.secs).toFixed(2) + ' s on a typical lap' : null;
-    if (e.lap.faster) return { hold: true, text: moved + ' and your laps are quicker than before you did' + (by ? ', by ' + by : ' once the fuel is allowed for') };
-    if (e.lap.inside) return { hold: false, text: moved + ' and your typical lap since is ' + (by ? by.replace(' on a typical lap', '') + ' quicker' : 'no slower') + ', which is inside the scatter of these runs' };
+    if (e.lap.faster) return { inside: false, text: moved + ' and your laps are quicker than before you did' + (by ? ', by ' + by : ' once the fuel is allowed for') };
+    if (e.lap.inside) return { inside: true, text: moved + ' and your typical lap since is ' + (by ? by.replace(' on a typical lap', '') + ' quicker' : 'no slower') + ', which is inside the scatter of these runs' };
     return null;
   }
   const LAP_HOLD = 2, LAP_LEAN = 1;
   const TRACK_BOUND = { gear: 1, finalDrive: 1, rearWing: 1, frontAero: 1, rearAeroPart: 1, frontAeroPart: 1, aeroTrim: 1 };
   const evAt = (e, track) => (!e ? null : TRACK_BOUND[e.role] ? (e.tracks && e.tracks[U.slug(track || '')]) || null : e);
+  const TIE = 0.1;
+  const pastOf = (s) => Math.sign((s.record || 0) + (s.lapProven ? 1 : 0) - (s.lapAgainst ? 1 : 0) + (s.learned ? 1 : 0) + (s.undo ? 1 : 0));
+  function breakTies(list, tier) {
+    for (let i = 0; i < list.length;) {
+      let j = i + 1;
+      while (j < list.length && tier(list[j]) === tier(list[i]) && list[i].score - list[j].score <= TIE) j++;
+      const group = list.slice(i, j).sort((a, b) => pastOf(b) - pastOf(a) || b.score - a.score);
+      group.forEach((s, k) => { if (s !== list[i + k] && pastOf(s)) s.byPast = true; });
+      for (let k = 0; k < group.length; k++) list[i + k] = group[k];
+      i = j;
+    }
+    return list;
+  }
   const lead = (e) => (e ? e.faster - e.slower : 0);
   const lastWord = (e) => (e && e.trials && e.trials.length ? e.trials[e.trials.length - 1].word : null);
   const paid = (e) => (e && e.net < 0 && lastWord(e) !== 'slower' ? Math.max(0, lead(e)) : 0);
@@ -400,8 +413,8 @@
     if (!ev) return null;
     const own = evAt(ev.get(blockKey(role, axle, dir)), track), opp = evAt(ev.get(blockKey(role, axle, dir === '+' ? '-' : '+')), track);
     const here = TRACK_BOUND[role] ? ' at this track' : '';
-    if (paid(opp) >= LAP_LEAN && paid(own) < LAP_LEAN) return { against: true, hold: paid(opp) >= LAP_HOLD, text: 'the opposite change (' + opp.title.toLowerCase() + ') was followed by faster laps on this car' + here + evText(opp) };
-    if (lost(own) >= LAP_LEAN && lost(opp) < LAP_LEAN) return { against: true, hold: lost(own) >= LAP_HOLD, text: 'was followed by slower laps on this car' + here + evText(own) };
+    if (paid(opp) >= LAP_LEAN && paid(own) < LAP_LEAN) return { against: true, text: 'the opposite change (' + opp.title.toLowerCase() + ') was followed by faster laps on this car' + here + evText(opp) };
+    if (lost(own) >= LAP_LEAN && lost(opp) < LAP_LEAN) return { against: true, text: 'was followed by slower laps on this car' + here + evText(own) };
     if (paid(own) >= LAP_LEAN && paid(opp) < LAP_LEAN) return { proven: 'Followed by faster laps on this car' + here + evText(own) + '.', own, strong: paid(own) >= LAP_HOLD };
     return null;
   }
@@ -412,12 +425,10 @@
     const st = all && all.by && s.targetKey && all.by[s.targetKey] ? all.by[s.targetKey] : all;
     if (!st || !st.tried) return;
     s.history = st;
-    s.score *= U.clamp(1 + 0.3 * (st.helped - st.hurt) - 0.15 * st.none, 0.4, 1.6);
     const avg = st.timed ? st.time / st.timed : null;
-    if (avg != null) s.score *= U.clamp(1 - 2 * avg, 0.6, 1.5);
-    if (st.helped === 0 && st.hurt + (st.dead != null ? st.dead : st.none) >= 2) s.demoted = true;
+    s.record = Math.sign(st.helped - st.hurt - (st.dead != null ? st.dead : st.none));
     const n = (k, word) => (k ? k + ' ' + word : null);
-    s.historyText = 'On this car before: ' + [n(st.helped, 'helped'), n(st.none, 'no effect'), n(st.hurt, 'worse')].filter(Boolean).join(', ') + (s.demoted ? '. Listed last.' : '.')
+    s.historyText = 'On this car before: ' + [n(st.helped, 'helped'), n(st.none, 'no effect'), n(st.hurt, 'worse')].filter(Boolean).join(', ') + '.'
       + (avg != null && Math.abs(avg) >= 0.03 ? ' About ' + Math.abs(avg).toFixed(2) + ' s a lap ' + (avg < 0 ? 'faster' : 'slower') + '.' : '');
   }
 
@@ -528,7 +539,7 @@
       if (!sh || sh[k] * want < 0.3) continue;
       const g = grownSince(f, e.then, analysis);
       if (!g) continue;
-      out.push({ role: e.role, axle: e.axle || null, dir: flip(e.dir), lone: true, undo: true, weight: sh[k] * want,
+      out.push({ role: e.role, axle: e.axle || null, dir: flip(e.dir), weight: sh[k] * want,
         effect: 'Takes back part of an earlier change. ' + labelFor(e.role, e.axle) + ' went from ' + e.from + ' to ' + e.to + ' (' + runsText(e.n) + '), and since then ' + lowerFirst(f.title) + ' has ' + g.text + '.',
         cost: 'Gives back some of what that change was made for.' });
     }
@@ -559,13 +570,17 @@
     const weigh = (f) => (STA.cost ? STA.cost.weightOf(f) : f.severity);
     for (const f of analysis.findings.concat(wing ? [wing] : [])) {
       const tk = STA.learning ? STA.learning.targetKey(f) : null;
-      const own = ((learned && tk && learned.get(tk)) || []).map((e) => ({ role: e.role, axle: e.axle, dir: e.dir, learned: e.n, lone: true,
-        effect: 'Cut this problem on this car before (' + e.n + (e.n === 1 ? ' run' : ' runs') + '). Learned from your own runs; not a textbook answer.', cost: 'Based on your runs only' }));
-      let list = f.option ? [Object.assign({ lone: true }, f.option)] : own.concat(ruleFor(f));
+      const own = (learned && tk && learned.get(tk)) || [];
+      const same = (a, b) => a.role === b.role && ((a.axle === '@' ? f.axle : a.axle) || null) === ((b.axle === '@' ? f.axle : b.axle) || null) && a.dir === b.dir;
+      const usual = ruleFor(f);
+      let list = f.option ? [Object.assign({ lone: true }, f.option)] : usual.map((x) => { const e = own.find((y) => same(x, y)); return e ? Object.assign({}, x, { learned: e.n }) : x; });
       if (f.rearFirst) list = list.filter((x) => FRONT_ONLY[x.role] && (x.axle === 'front' || (x.axle === '@' && f.axle === 'front') || x.role === 'frontAero')).map((x) => Object.assign({ lone: true }, x));
       const frontAxle = (x) => x.axle === 'front' || (x.axle === '@' && f.axle === 'front');
       if (f.first) list = list.filter(frontAxle);
-      if (!f.option) list = undoFor(f, trail, analysis).filter((x) => !f.keepRear || frontAxle(x)).concat(list);
+      if (!f.option) {
+        const back = undoFor(f, trail, analysis).filter((x) => !f.keepRear || frontAxle(x));
+        list = list.map((x) => { const e = back.find((y) => same(x, y)); return e ? Object.assign({}, x, { takesBack: true, effect: e.effect, cost: e.cost }) : x; });
+      }
       let taken = 0;
       const unavailable = [], contestedHere = [], heldHere = [];
       const tradable = f.kind === 'understeer' || f.kind === 'oversteer' || f.kind === 'wheelspin' || f.kind === 'traction';
@@ -588,23 +603,10 @@
           if (!r.params.length) { unavailable.push(r.why); if (r.contested) contestedHere.push(r.why); if (!failedWhy) failedWhy = r.why; continue; }
           const key = opt.role + '|' + (axle || '');
           const says = f.option ? null : lapSays(lapEv, opt.role, axle, opt.dir, opts && opts.track);
-          const mayHold = tradable && !(f.cost && f.cost.verdict === 'costs') && !f.felt && !f.agreed;
           const streak = f.option ? null : againstStreak(trail, key, opt.dir);
-          if (streak && streak.hold && mayHold) {
-            const title = titleFor(opt.role, opt.dir, axle);
-            if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: streak.text, lap: true, streak: true });
-            if (!failedWhy) failedWhy = title + ' (' + streak.text + ')';
-            continue;
-          }
-          if (says && says.hold && mayHold) {
-            const title = titleFor(opt.role, opt.dir, axle);
-            if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: says.text, lap: true });
-            if (!failedWhy) failedWhy = title + ' (' + says.text + ')';
-            continue;
-          }
           const kept = aeroKept.get(key);
           const aeroWhy = kept && kept.dir !== opt.dir && kept.id !== f.id && opt.role !== 'rideHeight' ? 'this is the opposite of the usual answer to ' + lowerFirst(kept.finding) + ', which is only held back for now'
-            : f.option ? null : aeroHold(opt.role, axle, opt.dir, opt.undo ? null : f, analysis);
+            : f.option ? null : aeroHold(opt.role, axle, opt.dir, f, analysis);
           if (aeroWhy) {
             const title = titleFor(opt.role, opt.dir, axle);
             if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why: aeroWhy, aero: true });
@@ -612,8 +614,8 @@
             if (!kept) aeroKept.set(key, { dir: opt.dir, finding: f.title, id: f.id });
             continue;
           }
-          const hm = opt.undo || f.option ? null : harmOf(opt.role, axle, opt.dir, tradable ? f : null, st);
-          if ((tradable || f.kind === 'bottoming') && !opt.undo && !f.option) {
+          const hm = f.option ? null : harmOf(opt.role, axle, opt.dir, tradable ? f : null, st);
+          if ((tradable || f.kind === 'bottoming') && !f.option) {
             const why = hm && tradable ? hm.text : repeatOf(trail, key, opt.dir, f);
             if (why) {
               const title = titleFor(opt.role, opt.dir, axle);
@@ -638,23 +640,21 @@
             if (f.felt || f.agreed) existing.againstFelt = true;
             continue;
           }
-          const past = outs && outs.get(blockKey(opt.role, axle, opt.dir)), mine = past && past.by && tk ? past.by[tk] : null;
-          const bigger = !!(mine && !mine.helped && mine.last === 'tooSmall');
-          const change = buildChange(opt.role, opt.dir, r.params, bigger ? 2 : 1);
+          const change = buildChange(opt.role, opt.dir, r.params, 1);
           const s = {
             key, blockKey: blockKey(opt.role, axle, opt.dir), role: opt.role, axle, dir: opt.dir, title: change.cappedAt != null ? change.text : titleFor(opt.role, opt.dir, axle),
-            amount: change.cappedAt != null ? '' : change.by, targetKey: tk, learned: opt.learned || 0, bigger, paramIds: r.params.map((p) => p.id), current: SU().describe(r.params), change,
-            effect: opt.effect, cost: opt.cost, reasons: [f.title], findingIds: [f.id], groups: f.group ? [f.group] : [], primary: taken === 0,
-            confidence: feet && f.confidence === 'high' ? 'medium' : f.confidence, undo: !!opt.undo, sideEffect: hm && !tradable ? hm.text : null,
+            amount: change.cappedAt != null ? '' : change.by, targetKey: tk, learned: opt.learned || 0, paramIds: r.params.map((p) => p.id), current: SU().describe(r.params), change,
+            effect: opt.effect, cost: opt.cost, reasons: [f.title], findingIds: [f.id], groups: f.group ? [f.group] : [], primary: taken === 0 && f.id !== 'pace-wing',
+            confidence: feet && f.confidence === 'high' ? 'medium' : f.confidence, undo: !!opt.takesBack, sideEffect: hm && !tradable ? hm.text : null,
             insteadOf: opt === tries[0] ? null : failedWhy, score: weigh(f) * (taken === 0 ? 1 : 0.6),
           };
           if (opt.role === 'brakeBias' && analysis.wheels) {
             const share = opt.dir === '+' ? analysis.wheels.frontInside : analysis.wheels.rearInside;
             if (share >= 0.05) s.sideEffect = (s.sideEffect ? s.sideEffect + '; ' : '') + 'the inside ' + (opt.dir === '+' ? 'front' : 'rear') + ' wheel already slows or stops for ' + Math.round(share * 100) + '% of hard braking while turning in, and this puts more braking on it';
           }
-          if (says && says.proven && !streak) { s.lapProven = says.proven; s.score *= 1.3; }
-          if (says && says.against) { s.lapAgainst = says.text; s.score *= 0.6; }
-          else if (streak) { s.lapAgainst = streak.text; s.lapInside = !streak.hold; s.score *= 0.6; }
+          if (says && says.proven && !streak) s.lapProven = says.proven;
+          if (says && says.against) s.lapAgainst = says.text;
+          else if (streak) { s.lapAgainst = streak.text; s.lapInside = streak.inside; }
           standIn(s);
           byKey.set(key, s); suggestions.push(s); taken++;
           break;
@@ -665,37 +665,16 @@
       if (!taken && (contestedHere.length || heldHere.length) && !heldHere.some((h) => h.aero)) exhausted.push({ finding: f.title, contested: Array.from(new Set(contestedHere)), held: heldHere.length > 0,
         tips: (DRIVE[f.cause] && f.kind === 'oversteer' ? DRIVE[f.cause] : []).concat(STA.technique ? STA.technique.forFinding(f) : []).slice(0, 3) });
     }
-    const wanted = new Set();
-    for (const f of analysis.findings || []) for (const o0 of ruleFor(f)) wanted.add(blockKey(o0.role, o0.axle === '@' ? f.axle : o0.axle, o0.dir));
-    if (lapEv) for (const e0 of lapEv.values()) {
-      if (!ROLE[e0.role]) continue;
-      const says = lapSays(lapEv, e0.role, e0.axle, e0.dir, opts && opts.track), e = says && says.own;
-      if (!e || !says.strong) continue;
-      const key = e.role + '|' + (e.axle || ''), tr = trail && trail.get(key);
-      if (byKey.has(key) || (tr && tr.dir === e.dir && tr.n >= 3) || (againstStreak(trail, key, e.dir) || {}).hold) continue;
-      if (wanted.has(blockKey(e.role, e.axle, e.dir === '+' ? '-' : '+')) || harmOf(e.role, e.axle, e.dir, null, st) || aeroHold(e.role, e.axle, e.dir, null, analysis)) continue;
-      const r = resolve(setup, e.role, e.axle, e.dir, blocked);
-      if (!r.params.length) continue;
-      const change = buildChange(e.role, e.dir, r.params, 1);
-      const s = {
-        key, blockKey: blockKey(e.role, e.axle, e.dir), role: e.role, axle: e.axle, dir: e.dir, title: change.cappedAt != null ? change.text : titleFor(e.role, e.dir, e.axle),
-        amount: change.cappedAt != null ? '' : change.by, targetKey: 'pace', learned: 0, bigger: false, paramIds: r.params.map((p) => p.id), current: SU().describe(r.params), change,
-        effect: 'One more step of a change your lap times have rewarded. Taken from your runs, not from a rule: you also get quicker with laps, so treat it as an experiment.', cost: 'Stop when a step is no longer followed by faster laps.',
-        reasons: ['Lap time on this car'], findingIds: [], groups: [], primary: false, fromLaps: true, lapProven: says.proven,
-        confidence: e.trials.every((t) => !t.shared) && e.n >= 2 ? 'medium' : 'low', undo: false, sideEffect: null, insteadOf: null, score: 0.3 + Math.min(0.4, perLap(e)),
-      };
-      byKey.set(key, s); suggestions.push(s);
-    }
     for (const s of suggestions) if (!s.fix && !(s.findingIds.length === 1 && s.findingIds[0] === 'pace-wing')) applyHistory(s, opts && opts.outcomes);
     const mine = addIdeas(opts && opts.ideas, analysis.findings, setup, blocked, outs, learned, suggestions, byKey);
     const waits = new Set(analysis.findings.filter((f) => f.rearFirst).map((f) => f.id));
     for (const s of suggestions) if (!s.fix && s.findingIds.length && s.findingIds.every((id) => waits.has(id))) s.rearFirst = true;
     for (const s of suggestions) if (s.againstFelt && !s.yours && !s.fix) { s.primary = false; s.score *= 0.5; }
-    for (const s of suggestions) if (s.lapAgainst && !s.yours && !s.fix && !s.undo) { s.primary = false; s.lapLast = true; }
     const doubted = new Set(analysis.findings.filter((f) => f.cost && f.cost.verdict === 'quicker' && !f.felt && !f.agreed).map((f) => f.id));
     for (const s of suggestions) if (!s.fix && !s.yours && s.findingIds.length && s.findingIds.every((id) => doubted.has(id))) { s.doubt = true; s.primary = false; }
-    const tier = (s) => (s.fix ? 3 : s.demoted || s.lapLast ? 0 : s.doubt ? 0.25 : s.rearFirst ? 0.5 : s.primary ? 2 : 1);
+    const tier = (s) => (s.fix ? 3 : s.doubt ? 0.25 : s.rearFirst ? 0.5 : s.primary ? 2 : 1);
     suggestions.sort((a, b) => tier(b) - tier(a) || b.score - a.score);
+    breakTies(suggestions, tier);
     suggestions.forEach((s, i) => { s.rank = i + 1; });
     const whenOf = new Map((analysis.findings || []).map((f) => [f.id, f.when || 'both']));
     for (const s of suggestions) {
@@ -728,7 +707,7 @@
 
     for (const f of main) {
       const b = rec(f);
-      if (b && b.tried && !b.helped && b.hurt) return say('against', 'Made ' + lowerFirst(f.title) + ' worse on this car before (' + b.hurt + ' of ' + b.tried + (b.tried === 1 ? ' run' : ' runs') + ').');
+      if (b && b.tried && !b.helped && b.hurt) out.reasons.push('Made ' + lowerFirst(f.title) + ' worse on this car before (' + b.hurt + ' of ' + b.tried + (b.tried === 1 ? ' run' : ' runs') + ').');
       if (b && b.helped) out.reasons.push('Helped with ' + lowerFirst(f.title) + ' on this car before (' + b.helped + ' of ' + b.tried + ').');
       if (b && b.tried && !b.helped && !b.hurt && b.dead >= 2) out.reasons.push('Had no effect on ' + lowerFirst(f.title) + ' here twice.');
     }
@@ -743,7 +722,7 @@
     if (out.aim === 'pace') return say('try', 'For lap time: judged on where the lap gains or loses after your next run.');
     if (target && out.helps.indexOf(target) < 0) return say('try', 'Not one of the app\'s usual answers for ' + lowerFirst(target.title) + '. Worth one run: the app will judge it against that.');
     if (!main.length) return say('try', 'Answers none of the problems on the car now. Judged on lap time after your next run.');
-    if (worst || out.reasons.some((t) => /^Had no effect/.test(t))) return say('try', 'Answers ' + main.map((f) => lowerFirst(f.title)).join('; ') + '.');
+    if (worst || out.reasons.some((t) => /^(Had no effect|Made )/.test(t))) return say('try', 'Answers ' + main.map((f) => lowerFirst(f.title)).join('; ') + '.');
     return say('good', 'Answers ' + main.map((f) => lowerFirst(f.title)).join('; ') + '.');
   }
 
@@ -775,7 +754,7 @@
       const change = buildChange(j.role, j.dir, j.params, 1);
       const s = {
         key: j.role + '|' + (j.axle || ''), blockKey: j.key, role: j.role, axle: j.axle, dir: j.dir, title: change.cappedAt != null ? change.text : j.title,
-        amount: change.cappedAt != null ? '' : change.by, targetKey: f0 ? STA.learning.targetKey(f0) : j.aim === 'pace' ? 'pace' : null, learned: 0, bigger: false,
+        amount: change.cappedAt != null ? '' : change.by, targetKey: f0 ? STA.learning.targetKey(f0) : j.aim === 'pace' ? 'pace' : null, learned: 0,
         paramIds: j.params.map((p) => p.id), current: SU().describe(j.params), change, effect: rule ? rule.effect : 'Your idea.', cost: rule ? rule.cost : '',
         reasons: [j.aim === 'pace' ? 'Lap time' : f0 ? f0.title : 'Your idea'], findingIds: j.helps.map((f) => f.id), confidence: j.verdict === 'good' ? 'medium' : 'low',
         primary: j.verdict === 'good', yours: true, ideaVerdict: j.verdict, score: (f0 ? f0.severity : 0.4) * (j.verdict === 'good' ? 1.1 : 0.7),
@@ -798,5 +777,5 @@
     return SU().refresh(c);
   }
 
-  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, aeroHold, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey, lapSays, againstStreak, TRACK_BOUND, LAP_HOLD, LAP_LEAN };
+  STA.advisor = { advise, judgeIdea, proposeSetup, CONTEST, contestText, ROLE, RULES, SHIFT, DRIVE, shiftOf, stateOf, harmOf, aeroHold, buildChange, ruleFor, titleFor, labelFor, equivalents, resolve, blockKey, lapSays, againstStreak, TRACK_BOUND, LAP_HOLD, LAP_LEAN, TIE, breakTies };
 })(typeof window !== 'undefined' ? window : globalThis);

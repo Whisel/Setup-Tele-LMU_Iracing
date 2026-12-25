@@ -393,3 +393,12 @@ ol.steps li { margin: 0 0 8px; max-width: 75ch; line-height: 1.5; }
 .ground-cures { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .ground-cures .sw { margin-right: 6px; }
 .ground-time { font-size: 13px; color: var(--ink-2); }
+.tm-row { grid-template-columns: 48px minmax(160px, 2fr) minmax(130px, 1fr) minmax(170px, 1fr) auto; }
+.tm-small svg, .tm-big svg { display: block; max-width: 100%; height: auto; }
+.tm-line { fill: none; stroke: var(--axis); stroke-width: 2; stroke-linejoin: round; }
+.tm-corner { fill: none; stroke: var(--lap-a); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tm-big .tm-line, .tm-big .tm-corner { stroke-width: 4; }
+.tm-name { fill: var(--ink); font: 600 11px var(--font-num); }
+.tm-open { display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 0 12px; align-items: flex-start; }
+.tm-open > div { flex: 1; min-width: 300px; }
+@media (max-width: 900px) { .tm-row { grid-template-columns: 48px 1fr 1fr; } }

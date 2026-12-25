@@ -103,7 +103,7 @@ test('changes between two setups are read as role, axle and direction', () => {
   assert.deepStrictEqual(STA.learning.changesBetween(a, a), []);
 });
 
-test('a softer front bar that cures slow-corner understeer and makes the lap faster is judged to have helped, and is ranked up next time', async () => {
+test('a softer front bar that cures slow-corner understeer and makes the lap faster is judged to have helped, and wins a close call next time', async () => {
   const softer = SETUP_YAML.replace('ArbBlades: 3', 'ArbBlades: 2');
   const before = await load({ understeer: 0.6, slowGrip: 0.93 }, { file: 'before.ibt', setupName: 'v1.sto', startDate: 1767225600 });
   const after = await load({ understeer: 0.0 }, { file: 'after.ibt', setupName: 'v2.sto', setupYaml: softer, startDate: 1767229200 });
@@ -126,11 +126,12 @@ test('a softer front bar that cures slow-corner understeer and makes the lap fas
   const findings = [{ id: 'us-mid-low', kind: 'understeer', phase: 'mid', band: 'low', title: 'Mid-corner understeer in slow corners', severity: 0.6, confidence: 'medium' }];
   const plain = STA.advisor.advise({ findings }, before.setup), learned = STA.advisor.advise({ findings }, before.setup, { outcomes: out });
   const pick = (adv) => adv.suggestions.find((x) => x.blockKey === 'arb|front|-');
-  assert.ok(pick(learned).score > pick(plain).score);
+  assert.strictEqual(pick(learned).score, pick(plain).score);
+  assert.strictEqual(pick(learned).rank, 1);
   assert.match(pick(learned).historyText, /On this car before: 1 helped\. About 0\.\d\d s a lap faster\./);
 });
 
-test('a change that twice fails to help is moved below the alternatives', async () => {
+test('a change that twice fails to help keeps its score, says its record and is not listed first in a close call', async () => {
   const softer = SETUP_YAML.replace('ArbBlades: 3', 'ArbBlades: 2'), softest = SETUP_YAML.replace('ArbBlades: 3', 'ArbBlades: 1');
   const runs = [
     await load({ understeer: 0.6 }, { file: '1.ibt', setupName: 'v1.sto', startDate: 1767225600 }),
@@ -145,9 +146,14 @@ test('a change that twice fails to help is moved below the alternatives', async 
   assert.deepStrictEqual([out.get('arb|front|-').tried, out.get('arb|front|-').none], [2, 2]);
   const an = STA.handling.analyse(runs[2]);
   const adv = STA.advisor.advise(an, runs[2].setup, { outcomes: out });
+  const plain = STA.advisor.advise(an, runs[2].setup, {});
+  assert.deepStrictEqual(adv.suggestions.map((x) => x.blockKey).sort(), plain.suggestions.map((x) => x.blockKey).sort());
   const bar = adv.suggestions.find((x) => x.blockKey === 'arb|front|-');
-  if (bar) { assert.ok(bar.demoted); assert.strictEqual(bar.rank, adv.suggestions.length, 'listed last'); assert.match(bar.historyText, /2 no effect\. Listed last\./); }
-  assert.notStrictEqual(adv.suggestions[0].blockKey, 'arb|front|-');
+  assert.ok(bar, 'still offered');
+  assert.strictEqual(bar.score, plain.suggestions.find((x) => x.blockKey === 'arb|front|-').score);
+  assert.strictEqual(bar.historyText, 'On this car before: 2 no effect.');
+  assert.strictEqual(bar.record, -1);
+  assert.strictEqual(bar.demoted, undefined);
   assert.strictEqual(STA.learning.outcomes(sums, setups, { sim: 'iracing', car: 'Other Car' }).size, 0);
 });
 
@@ -289,7 +295,6 @@ const run = (setup, midLow, extra) => Object.assign({ id: 'run-' + (++runNo), si
   bestLap: 90, medianLap: 90.2, lapSpread: 0.1, setupId: setup.id, balance: bal(midLow), findings: midLow >= 0.25 ? [usMidLow] : [], metrics: {}, habits: [] }, extra || {});
 const base = () => setupFor('Test GT3');
 const softBar = () => setupFor('Test GT3', (y) => y.replace('ArbBlades: 3', 'ArbBlades: 2'));
-const softerBar = () => setupFor('Test GT3', (y) => y.replace('ArbBlades: 3', 'ArbBlades: 1'));
 const moreWing = () => setupFor('Test GT3', (y) => y.replace('RearWingSetting: 5', 'RearWingSetting: 6'));
 const evenMoreWing = () => setupFor('Test GT3', (y) => y.replace('RearWingSetting: 5', 'RearWingSetting: 7'));
 const judged = (a, b, sa, sb, notes) => STA.learning.judge(a, b, sa, sb, notes).changes[0];
@@ -350,7 +355,7 @@ test('answers given per change in earlier versions are still honoured', () => {
   assert.deepStrictEqual([lock.verdict, lock.targets[0].text], ['helped', '8.0% → 2.0% of the time']);
 });
 
-test('an unexpected gain is credited to the change and offered for that problem from then on', () => {
+test('an unexpected gain is credited to the change and remembered for that problem', () => {
   const a = base(), b = moreWing(), c = evenMoreWing();
   const r1 = run(a, 0.60), r2 = run(b, 0.30);
   const j = STA.learning.judge(r1, r2, a, b);
@@ -359,13 +364,14 @@ test('an unexpected gain is credited to the change and offered for that problem 
 
   const know = STA.learning.knowledge([r1, r2], [a, b], { sim: 'iracing', car: 'Test GT3' });
   assert.deepStrictEqual(know.links.get('understeer|mid').map((e) => [e.key, e.n]), [['rearWing|rear|+', 1]]);
-  assert.match(know.relay[0].text, /^New: add rear wing also cut mid-corner understeer \(1 run\)\. Now offered for it\.$/);
+  assert.match(know.relay[0].text, /^New: add rear wing also cut mid-corner understeer \(1 run\)\.$/);
   assert.strictEqual(know.relay[0].confidence, 'low');
 
-  const adv = STA.advisor.advise({ findings: [Object.assign({ confidence: 'medium' }, usMidLow)] }, b, { learned: know.links, outcomes: know.stats });
-  assert.deepStrictEqual([adv.suggestions[0].blockKey, adv.suggestions[0].learned], ['rearWing|rear|+', 1]);
-  assert.match(adv.suggestions[0].effect, /Learned from your own runs/);
-  assert.ok(STA.advisor.advise({ findings: [Object.assign({ confidence: 'medium' }, usMidLow)] }, b).suggestions[0].blockKey !== 'rearWing|rear|+', 'without the lesson it is not offered');
+  const found = [Object.assign({ confidence: 'medium' }, usMidLow)];
+  const adv = STA.advisor.advise({ findings: found }, b, { learned: know.links, outcomes: know.stats });
+  const plain = STA.advisor.advise({ findings: found }, b);
+  assert.deepStrictEqual(adv.suggestions.map((x) => x.blockKey).sort(), plain.suggestions.map((x) => x.blockKey).sort(), 'a learned link adds no suggestion');
+  assert.ok(!adv.suggestions.some((x) => x.blockKey === 'rearWing|rear|+'));
 
   const r3 = run(c, 0.05);
   const again = STA.learning.knowledge([r1, r2, r3], [a, b, c], { sim: 'iracing', car: 'Test GT3' });
@@ -386,17 +392,14 @@ test('a gain shared between two changes is not learned from a single run', () =>
   assert.strictEqual(STA.learning.judge(run(a, 0.60), run(both, 0.30), a, both).bonus[0].credit.length, 2);
 });
 
-test('a step that was too small is offered again as a bigger one', () => {
+test('a step that was too small is said so, and the step offered stays the usual size', () => {
   const a = base(), b = softBar();
   const know = STA.learning.knowledge([run(a, 0.60), run(b, 0.57)], [a, b], { sim: 'iracing', car: 'Test GT3' });
   assert.strictEqual(know.stats.get('arb|front|-').by['understeer|mid'].last, 'tooSmall');
-  assert.ok(know.relay.some((x) => x.kind === 'size' && /one step was too small\. A bigger step is offered/.test(x.text)));
+  assert.ok(know.relay.some((x) => x.kind === 'size' && /one step was too small\.$/.test(x.text)));
   const adv = STA.advisor.advise({ findings: [Object.assign({ confidence: 'medium' }, usMidLow)] }, b, { outcomes: know.stats, learned: know.links });
   const bar = adv.suggestions.find((x) => x.blockKey === 'arb|front|-');
-  assert.deepStrictEqual([bar.amount, bar.bigger], ['2 steps', true]);
-  const adv2 = STA.advisor.advise({ findings: [Object.assign({ confidence: 'medium' }, usMidLow)] }, softerBar(), { outcomes: know.stats });
-  const bar2 = adv2.suggestions.find((x) => x.blockKey === 'arb|front|-');
-  assert.ok(!bar2 || bar2.amount === '2 steps', 'a GT3 without a known bar range is not capped');
+  assert.strictEqual(bar.amount, '1 step');
 });
 
 test('what the driver says about a change is stored, exported and cleared with the library', async () => {

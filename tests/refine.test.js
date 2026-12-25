@@ -98,22 +98,25 @@ test('the trail: how each setting has moved over the sessions leading up to this
   assert.deepStrictEqual([t4.get('arb|front').dir, t4.get('arb|front').n], ['-', 1]);
 });
 
-test('a change that made another part of the corner worse is offered back before anything new', () => {
+test('a change that made another part of the corner worse is marked as a take-back only where it is already a usual answer', () => {
   const a = setupOf(arbs(3, 4), 'a'), b = setupOf(arbs(3, 3), 'b'), c = setupOf(arbs(3, 2), 'c');
   const r1 = rec(1, a, bal(0.05, 0.10, 0), [osExit()]), r2 = rec(2, b, bal(0.1, 0.25, 0), [osExit()]), r3 = rec(3, c, bal(0.2, 0.41, 0), [osExit(), usMid()]);
   const an = { findings: [usMid({ first: true }), osExit({ severity: 0.24, raw: 0.4 })], balance: { matrix: matrix(0.2, 0.41, 0) } };
-  const adv = AD.advise(an, c, { trail: STA.learning.trail([r1, r2, r3], [a, b, c], sess(r3, c)) });
-  const back = adv.suggestions[0];
-  assert.deepStrictEqual([back.blockKey, back.undo, back.primary], ['arb|rear|+', true, true]);
-  assert.strictEqual(back.effect, 'Takes back part of an earlier change. Rear anti-roll bar went from 4 to 2 (2 changes in a row), and since then mid-corner understeer in slow corners has gone from +10% to +41%.');
-  assert.ok(!adv.suggestions.some((x) => x.blockKey === 'arb|rear|-'), 'and it is not softened a third time');
+  const trail = STA.learning.trail([r1, r2, r3], [a, b, c], sess(r3, c));
+  const keys = (x) => x.suggestions.map((y) => y.blockKey).sort();
   const cold = AD.advise(an, c, {});
-  assert.strictEqual(cold.suggestions[0].blockKey, 'arb|front|-');
+  assert.deepStrictEqual(keys(AD.advise(an, c, { trail })), keys(cold), 'front first: the rear take-back is not added');
   assert.ok(!cold.suggestions.some((x) => x.role === 'arb' && x.axle === 'rear'));
-  const kept = { findings: [usMid({ first: true, keepRear: true }), osExit({ severity: 0.24, raw: 0.4 })], balance: { matrix: matrix(0.2, 0.41, 0) } };
-  const advKept = AD.advise(kept, c, { trail: STA.learning.trail([r1, r2, r3], [a, b, c], sess(r3, c)) });
-  assert.ok(!advKept.suggestions.some((x) => x.role === 'arb' && x.axle === 'rear'), advKept.suggestions.map((x) => x.blockKey).join(', '));
-  assert.strictEqual(advKept.suggestions[0].blockKey, 'arb|front|-');
+  const open = { findings: [usMid()], balance: { matrix: matrix(0.2, 0.41, 0) } };
+  const bare = AD.advise(open, c, {}), adv = AD.advise(open, c, { trail });
+  assert.deepStrictEqual(keys(adv), keys(bare));
+  const back = adv.suggestions.find((x) => x.blockKey === 'arb|rear|+');
+  assert.ok(back, keys(adv).join(', '));
+  assert.strictEqual(back.undo, true);
+  assert.strictEqual(back.score, bare.suggestions.find((x) => x.blockKey === 'arb|rear|+').score);
+  assert.strictEqual(back.effect, 'Takes back part of an earlier change. Rear anti-roll bar went from 4 to 2 (2 changes in a row), and since then mid-corner understeer in slow corners has gone from +10% to +41%.');
+  const kept = { findings: [usMid({ keepRear: true })], balance: { matrix: matrix(0.2, 0.41, 0) } };
+  assert.ok(!AD.advise(kept, c, { trail }).suggestions.some((x) => x.undo));
   const r1b = rec(1, a, bal(0.2, 0.40, 0), [osExit(), usMid()]);
   const same = AD.advise(an, c, { trail: STA.learning.trail([r1b, r2, r3], [a, b, c], sess(r3, c)) });
   assert.ok(!same.suggestions.some((x) => x.undo), same.suggestions.map((x) => x.blockKey).join(', '));

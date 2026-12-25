@@ -59,26 +59,26 @@ const first = advise().suggestions[0], opposite = first.dir === '+' ? '-' : '+';
 const trailOf = (dir, faster) => new Map([[first.role + '|' + (first.axle || ''), { role: first.role, axle: first.axle, dir, n: 2, from: 'a', to: 'b', lap: { faster, secs: -0.3, median: -0.006, best: -0.004 } }]]);
 const heldItems = (adv) => adv.held.flatMap((h) => h.items);
 
-test('trail against the suggestion with faster laps: held with streak', () => {
+test('trail against the suggestion with faster laps: offered, with the driver\'s own direction said', () => {
   const adv = advise({ trail: trailOf(opposite, true) });
-  assert.ok(!adv.suggestions.some((s) => s.blockKey === first.blockKey));
-  const item = heldItems(adv).find((i) => i.title === first.title);
-  assert.ok(item, JSON.stringify(adv.held));
-  assert.strictEqual(item.streak, true);
-  assert.match(item.why, /you moved this the other way/);
+  const s = adv.suggestions.find((x) => x.blockKey === first.blockKey);
+  assert.ok(s, JSON.stringify(adv.held));
+  assert.match(s.lapAgainst, /you moved this the other way/);
+  assert.strictEqual(s.lapInside, false);
+  assert.ok(!heldItems(adv).some((i) => i.streak));
 });
 test('trail against the suggestion with laps not faster: offered, no lapAgainst', () => {
   const s = advise({ trail: trailOf(opposite, false) }).suggestions.find((x) => x.blockKey === first.blockKey);
   assert.ok(s);
   assert.ok(!s.lapAgainst);
 });
-test('trail against a finding measured to cost time: offered with lapAgainst', () => {
+test('trail against a finding measured to cost time: offered with lapAgainst, and keeps its place as first choice', () => {
   const costs = Object.assign({}, usMidLow, { cost: { verdict: 'costs' } });
   const s = advise({ trail: trailOf(opposite, true) }, costs).suggestions.find((x) => x.blockKey === first.blockKey);
   assert.ok(s, 'not held');
   assert.match(s.lapAgainst, /you moved this the other way/);
-  assert.strictEqual(s.primary, false, 'a change the lap record leans against is not a first choice');
-  assert.strictEqual(s.lapLast, true, 'and is listed with the changes that have not worked on this car');
+  assert.strictEqual(s.primary, true);
+  assert.strictEqual(s.score, advise({}, costs).suggestions.find((x) => x.blockKey === first.blockKey).score);
 });
 test('trail in the same direction as the suggestion: offered, no lapAgainst', () => {
   const s = advise({ trail: trailOf(first.dir, true) }).suggestions.find((x) => x.blockKey === first.blockKey);
@@ -218,12 +218,13 @@ test('a move with laps quicker only inside the scatter is said beside the sugges
   assert.ok(!heldItems(adv).some((i) => i.streak));
 });
 
-test('one more step from the lap record is not offered against the driver\'s own direction', () => {
+test('the lap record adds no step, with or against the driver\'s own direction', () => {
   const key = AD.blockKey('brakeBias', null, '+');
   const ev = new Map([[key, { key, title: AD.titleFor('brakeBias', '+', null), role: 'brakeBias', axle: null, dir: '+', faster: 2, slower: 0, same: 0, net: -0.6, n: 2, trials: [{ word: 'faster', shared: 0 }, { word: 'faster', shared: 0 }] }]]);
-  const trail = new Map([['brakeBias|', { role: 'brakeBias', axle: null, dir: '-', n: 1, from: '55%', to: '54%', lap: { faster: true, secs: -0.4 }, own: { slower: false } }]]);
-  assert.ok(advise({ lapEvidence: ev }).suggestions.some((x) => x.fromLaps));
-  assert.ok(!advise({ lapEvidence: ev, trail }).suggestions.some((x) => x.fromLaps));
+  for (const dir of ['+', '-']) {
+    const trail = new Map([['brakeBias|', { role: 'brakeBias', axle: null, dir, n: 1, from: '55%', to: '54%', lap: { faster: true, secs: -0.4 }, own: { slower: false } }]]);
+    assert.ok(!advise({ lapEvidence: ev, trail }).suggestions.some((x) => x.role === 'brakeBias' && x.dir === '+'), dir);
+  }
 });
 
 test('changesBetween: with 12 L of fuel taken out, a ride height 0.9 mm up and a camber 0.1° off are the fuel', () => {

@@ -397,19 +397,42 @@
     say('ok', 'Imported ' + r.setups + ' setups and ' + r.sessions + ' session summaries from ' + file.name + '.');
   }
 
+  function forget(session) { state.analysis.delete(session.id); state.tech.delete(session.id); state.ground.delete(session.id); if (state.stint) state.stint.delete(session.id); state.line = null; }
+
+  async function storeSummary(session) {
+    const summary = STA.session.summaryOf(session);
+    if (session.refLap && session.bestLap) Object.assign(summary, STA.learning.snapshot(session, analysisFor(session).an, techFor(session)));
+    await STA.library.saveSession(summary);
+    return summary;
+  }
+
+  async function remap(sessions) {
+    for (let again = true; again;) { again = false; for (const s of sessions) { const r = STA.tracks.apply(s); if (r && (r.state !== 'used' || r.speeds)) again = true; } }
+    sessions.forEach(forget);
+    for (const s of sessions) await storeSummary(s);
+  }
+
+  async function rebuildMap(id) {
+    const open = state.sessions.filter((s) => s.mapId === id), laps = STA.tracks.usableLaps;
+    STA.tracks.remove(id);
+    if (open.length) { await remap(open.sort((a, b) => laps(b) - laps(a))); await refreshLibrary(); }
+    renderAll();
+  }
+
   async function addSession(session) {
     const dup = state.sessions.findIndex((s) => s.id === session.id);
     if (dup >= 0) state.sessions.splice(dup, 1);
     state.sessions.push(session);
     state.sessions.sort((a, b) => (a.meta.recordedAt || 0) - (b.meta.recordedAt || 0) || String(a.meta.fileName).localeCompare(String(b.meta.fileName)));
-    state.analysis.delete(session.id); state.tech.delete(session.id);
+    const map = STA.tracks.apply(session);
+    forget(session);
+    if (map && (map.state === 'improved' || map.speeds)) await remap(state.sessions.filter((s) => s !== session && s.mapId === map.map.id));
+    if (map && map.saved === false) say('warn', 'The track map could not be stored on this device, so corners may differ after a restart.');
     activate(session.id, true);
     for (const w of session.warnings) say('warn', session.meta.fileName + ': ' + w);
     for (const n of session.notes || []) say('info', session.meta.fileName + ': ' + n);
 
-    const summary = STA.session.summaryOf(session);
-    if (session.refLap && session.bestLap) Object.assign(summary, STA.learning.snapshot(session, analysisFor(session).an, techFor(session)));
-    await STA.library.saveSession(summary);
+    const summary = await storeSummary(session);
     if (session.setup) await STA.library.recordUse(session.setup, summary);
     if (session.meta.fileKey) {
       const e = await STA.folders.mark(session.meta.fileKey, { sessionId: session.id, bestLap: summary.bestLap || null, laps: summary.timedLaps || 0 });
@@ -648,5 +671,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, groundFor, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, groundFor, rebuildMap, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);
