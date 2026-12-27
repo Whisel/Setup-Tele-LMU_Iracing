@@ -3,11 +3,11 @@
   const STA = (root.STA = root.STA || {});
   const U = STA.util;
 
-  const DB_NAME = 'setup-telemetry-library', DB_VERSION = 2, STORES = ['setups', 'sessions', 'folders', 'files'];
+  const DB_NAME = 'setup-telemetry-library', DB_VERSION = 3, STORES = ['setups', 'sessions', 'folders', 'files', 'targets'];
 
   function memoryBackend() {
-    const data = { setups: new Map(), sessions: new Map(), folders: new Map(), files: new Map() };
-    const copy = (store, v) => (store === 'folders' ? Object.assign({}, v) : JSON.parse(JSON.stringify(v)));
+    const data = { setups: new Map(), sessions: new Map(), folders: new Map(), files: new Map(), targets: new Map() };
+    const copy = (store, v) => (store === 'folders' || store === 'targets' ? Object.assign({}, v) : JSON.parse(JSON.stringify(v)));
     return {
       persistent: false,
       all: async (store) => Array.from(data[store].values()).map((v) => copy(store, v)),
@@ -97,6 +97,9 @@
   async function sessions() { return (await open()).all('sessions'); }
   async function saveSession(summary) { await (await open()).put('sessions', summary); return summary; }
   async function removeSetup(id) { await (await open()).del('setups', id); }
+  async function targets() { return (await open()).all('targets'); }
+  async function saveTarget(rec) { await (await open()).put('targets', rec); return rec; }
+  async function removeTarget(id) { await (await open()).del('targets', id); }
   async function removeSession(id) { await (await open()).del('sessions', id); }
 
   async function exportAll() {
@@ -126,7 +129,7 @@
     }
     return { setups: data.setups.length, sessions: (data.sessions || []).length };
   }
-  async function clearAll() { const b = await open(); await b.clear('setups'); await b.clear('sessions'); blocked.clear(); reasons.clear(); feel.clear(); if (STA.tracks) STA.tracks.clear(); }
+  async function clearAll() { const b = await open(); await b.clear('setups'); await b.clear('sessions'); await b.clear('targets'); blocked.clear(); reasons.clear(); feel.clear(); if (STA.tracks) STA.tracks.clear(); }
 
   let reasonsMem = null;
   function reasonsAll() {
@@ -225,6 +228,6 @@
   const sameCar = (a, b) => U.slug(a) === U.slug(b) && U.slug(a) !== '';
   const sameTrack = (a, b) => U.slug(a) === U.slug(b) && U.slug(a) !== '';
 
-  STA.library = { open, saveSetup, recordUse, updateSetup, setups, sessions, saveSession, removeSetup, removeSession, exportAll, importAll, clearAll, sameCar, sameTrack, blocked, limits, contested, reasons, feel, tyreWindow, raw: open,
+  STA.library = { open, targets, saveTarget, removeTarget, saveSetup, recordUse, updateSetup, setups, sessions, saveSession, removeSetup, removeSession, exportAll, importAll, clearAll, sameCar, sameTrack, blocked, limits, contested, reasons, feel, tyreWindow, raw: open,
     get persistent() { return backend ? backend.persistent : null; } };
 })(typeof window !== 'undefined' ? window : globalThis);

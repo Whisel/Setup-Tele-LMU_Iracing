@@ -186,13 +186,10 @@ test('driving technique: a corner the best lap was slow through shows up as time
   const odd = timed[1];
   for (const l of timed) slowDown(s, l, l === odd ? s.corners[2] : s.corners[0], l === odd ? 0.7 : 0.4);
   const tech = STA.technique.analyse(s, STA.handling.analyse(s));
-  const ideal = tech.items.find((x) => x.id === 'ideal');
-  assert.ok(ideal, 'reported');
-  assert.strictEqual(ideal.corners[0], 'C1');
+  assert.strictEqual(tech.ideal.sections[0].corner, 'C1');
   assert.strictEqual(tech.ideal.sections[0].lap, odd.num, 'and it names the lap that did it better');
   assert.ok(Math.abs(tech.ideal.sections[0].lost - 0.4) < 0.05, 'about 0.4 s: ' + tech.ideal.sections[0].lost);
   assert.ok(Math.abs(tech.ideal.gain - 0.4) < 0.08, 'total: ' + tech.ideal.gain);
-  assert.match(ideal.title, /^Best sections add up to .* \(−0\.\d\d s\)$/);
 });
 
 test('driving technique: every balance finding has something to try from the seat', () => {

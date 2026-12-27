@@ -336,6 +336,8 @@ ol.steps li { margin: 0 0 8px; max-width: 75ch; line-height: 1.5; }
 .panel.state { gap: 6px; }
 .where { color: var(--ink-2); }
 .where b { color: var(--ink); }
+.target-hint { display: grid; gap: 6px; justify-items: start; margin: 4px 0 10px; }
+.target-hint .hint { margin: 0; }
 .last-change .result { border-left: 3px solid var(--muted); padding-left: 8px; color: var(--ink); font-weight: 600; }
 .last-change .result.win { border-left-color: var(--good); }
 .last-change .result.loss { border-left-color: var(--crit); }

@@ -8,7 +8,7 @@
     'Lat', 'Lon', 'Alt', 'OnPitRoad', 'IsOnTrack', 'FuelLevel', 'BrakeABSactive', 'CFSRrideHeight', 'TrackTempCrew', 'AirTemp',
     'dcBrakeBias', 'dcTractionControl', 'dcABS',
     'TrackTemp', 'TrackWetness', 'Precipitation', 'WeatherDeclaredWet', 'Skies', 'RelativeHumidity', 'WindVel',
-    'CarDistAhead', 'SessionNum',
+    'CarDistAhead', 'SessionNum', 'P2P_Status',
     'PlayerTrackSurface', 'PlayerTrackSurfaceMaterial'];
   for (const w of ['LF', 'RF', 'LR', 'RR']) {
     for (const s of ['speed', 'pressure', 'tempL', 'tempM', 'tempR', 'tempCL', 'tempCM', 'tempCR', 'rideHeight', 'shockDefl', 'wearL', 'wearM', 'wearR']) IBT_WANT.push(w + s);
@@ -72,6 +72,7 @@
       rideH: four('rideHeight'), suspPos: four('shockDefl'),
     };
     if (v('CarDistAhead')) ch.carAhead = f32(v('CarDistAhead'));
+    if (v('P2P_Status')) ch.p2p = f32(v('P2P_Status'));
     if (v('PlayerTrackSurface')) ch.surface = f32(v('PlayerTrackSurface'));
     if (v('PlayerTrackSurfaceMaterial')) ch.material = f32(v('PlayerTrackSurfaceMaterial'));
 
@@ -389,7 +390,7 @@
     if (!laps.some((l) => l.complete)) s.warnings.push('No complete lap in this recording. You can still look at the data, but lap comparison and setup advice need at least one full lap.');
   }
 
-  const GRID_SCALARS = ['speed', 'throttle', 'throttleRaw', 'brake', 'steer', 'gear', 'rpm', 'latG', 'longG', 'vertG', 'x', 'y', 'abs', 'tc', 'fuel', 'rideF', 'rideR', 'yawRate', 'clutch', 'velX', 'velY', 'z', 'surface', 'pathLat', 'trackEdge'];
+  const GRID_SCALARS = ['speed', 'throttle', 'throttleRaw', 'brake', 'steer', 'gear', 'rpm', 'latG', 'longG', 'vertG', 'x', 'y', 'abs', 'tc', 'fuel', 'rideF', 'rideR', 'yawRate', 'clutch', 'velX', 'velY', 'z', 'surface', 'pathLat', 'trackEdge', 'p2p'];
   const GRID_WHEELS = ['wheelSpeed', 'tyrePress', 'tyreTempI', 'tyreTempM', 'tyreTempO', 'tyreCarcass', 'brakeTemp', 'rideH', 'suspPos'];
 
   function lapGrid(s, lap) {
@@ -411,7 +412,7 @@
     g.t = U.interp(xs, el, grid, null, Float64Array);
     for (const name of GRID_SCALARS) {
       if (!ch[name]) continue;
-      g[name] = U.interp(xs, ch[name].subarray(a, b), grid, name === 'gear' || name === 'abs' || name === 'tc' || name === 'surface' ? 'step' : null);
+      g[name] = U.interp(xs, ch[name].subarray(a, b), grid, name === 'gear' || name === 'abs' || name === 'tc' || name === 'surface' || name === 'p2p' ? 'step' : null);
     }
     for (const name of GRID_WHEELS) {
       if (!ch[name]) continue;

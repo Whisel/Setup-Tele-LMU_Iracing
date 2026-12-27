@@ -12,7 +12,7 @@
   const state = {
     sessions: [], activeId: null, overlay: [], refSlot: null, tab: 'library', lapSort: (() => { try { return localStorage.getItem('sta-lap-sort') || 'order'; } catch (e) { return 'order'; } })(),
     lib: { folders: [], entries: [], report: null, busy: false },
-    speedUnit: 'kmh', setups: [], summaries: [], analysis: new Map(), tech: new Map(), ground: new Map(), steady: new Map(), messages: [], ui: {},
+    speedUnit: 'kmh', setups: [], summaries: [], analysis: new Map(), tech: new Map(), ground: new Map(), steady: new Map(), messages: [], ui: {}, targets: [], fits: new Map(),
   };
   const SLOT_COLOURS = 8;
   const letterOf = (slot) => (slot < 26 ? String.fromCharCode(65 + slot) : 'L' + (slot + 1));
@@ -159,9 +159,34 @@
   }
 
   function techFor(session) {
-    if (!state.tech.has(session.id)) state.tech.set(session.id, STA.technique.analyse(session, analysisFor(session).an));
+    if (!state.tech.has(session.id)) state.tech.set(session.id, STA.technique.analyse(session, analysisFor(session).an, targetsFor(session).use));
     return state.tech.get(session.id);
   }
+
+  function targetsFor(session) {
+    if (!state.fits.has(session.id)) state.fits.set(session.id, STA.garage61.choose(state.targets, session));
+    return state.fits.get(session.id);
+  }
+
+  async function refreshTargets() {
+    try { state.targets = await STA.library.targets(); } catch (e) { state.targets = []; }
+    state.fits.clear(); state.tech.clear();
+  }
+
+  async function loadTarget(file) {
+    const ref = STA.garage61.read(await file.text(), file.name);
+    await STA.library.saveTarget(ref);
+    await refreshTargets();
+    const hit = state.sessions.find((s) => { const x = targetsFor(s); return x.here.some((q) => q.ref.id === ref.id); });
+    say('ok', 'Quicker lap added: ' + (ref.car || 'car not named') + ', ' + (ref.track || 'track not named') + ', ' + U.fmtLap(ref.time) + '. ' + (hit ? 'It is on the Driving technique tab.' : 'It is used when you open a run at that track.'));
+  }
+
+  async function allowTarget(ref, session) {
+    ref.cars = (ref.cars || []).concat(U.slug(session.meta.car));
+    await STA.library.saveTarget(ref); await refreshTargets(); renderAll();
+  }
+
+  async function removeTarget(ref) { await STA.library.removeTarget(ref.id); await refreshTargets(); renderAll(); }
 
   function lineFor(session) {
     if (!STA.line || !session || !session.refLap || !session.corners || !session.corners.length || !session.ch.x) return null;
@@ -223,7 +248,8 @@
         else if (e === 'lmulaps') { await loadLmuLive(file); added++; }
         else if (e === 'svm') { await loadSvm(file); }
         else if (e === 'json') { await loadJson(file); }
-        else say('warn', file.name + ': this file type is not supported. Use .ibt, .duckdb, .lmulaps, .svm or a library export (.json).');
+        else if (e === 'csv') { await loadTarget(file); }
+        else say('warn', file.name + ': this file type is not supported. Use .ibt, .duckdb, .lmulaps, .svm, a lap from Garage 61 (.csv) or a library export (.json).');
       } catch (err) {
         console.error(err);
         say('error', file.name + ': ' + (err && err.message ? err.message : String(err)));
@@ -427,7 +453,7 @@
     say('ok', 'Imported ' + r.setups + ' setups and ' + r.sessions + ' session summaries from ' + file.name + '.');
   }
 
-  function forget(session) { state.analysis.delete(session.id); state.tech.delete(session.id); state.ground.delete(session.id); state.steady.delete(session.id); if (state.stint) state.stint.delete(session.id); state.line = null; }
+  function forget(session) { state.analysis.delete(session.id); state.tech.delete(session.id); state.fits.delete(session.id); state.ground.delete(session.id); state.steady.delete(session.id); if (state.stint) state.stint.delete(session.id); state.line = null; }
 
   async function storeSummary(session) {
     const summary = STA.session.summaryOf(session);
@@ -685,7 +711,7 @@
     root.addEventListener('drop', (ev) => { drop.classList.remove('over'); if (ev.dataTransfer && ev.dataTransfer.files.length) addFiles(ev.dataTransfer.files); });
 
     await STA.library.open();
-    await refreshLibrary();
+    await refreshLibrary(); await refreshTargets();
     if (STA.library.persistent === false) say('warn', 'This browser is not letting the page store data, so the setup library will only last until you close the tab. Use "Export library" in Setups and differences to keep it.');
     await refreshLib();
     renderAll();
@@ -701,5 +727,5 @@
     });
   }
 
-  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, steadyFor, forget, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, lineFor, groundFor, rebuildMap, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
+  STA.app = { start, state, h, pick, active, sessionById, stintFor, goalFor, steadyFor, forget, setGoal, overlayLaps, addLap, removeLap, setRef, clearLaps, showFastest, rankedLaps, letterOf, colourVarOf, analysisFor, techFor, targetsFor, allowTarget, removeTarget, lineFor, groundFor, rebuildMap, planFor, speed, speedUnit, simName, weatherOf, weatherComparable, dateText, dayText, timeText, whenText, say, addFiles, refreshLibrary, refreshLib, scanLib, addFolder, removeFolder, openCombo, runFinished, renderRecorder, renderAll, renderLapbar, renderLaps, activate };
 })(typeof window !== 'undefined' ? window : globalThis);

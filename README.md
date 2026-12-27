@@ -15,7 +15,7 @@ It runs entirely on your computer. Nothing is uploaded.
 | Track map | The track drawn from your own position data, with the line coloured by speed, by throttle and brake, or by where each lap gains time. |
 | Telemetry tables | Lap table, corner table, samples every 5–100 m, and tyre, brake and ride-height readings. Every table saves as CSV. |
 | Setup advice | Findings from your fastest laps (balance by corner phase and speed, traction, locking, tyres, ride height, brakes, gearing), each with a confidence level, turned into specific changes to the setup that was on the car. Changes stay inside the car's known limits, and the tab shows whether your last setup change did what it was meant to. |
-| Driving technique | Where your own best sections add up to a faster lap, which corners vary most, coasting, how you apply and release the brake and pick up the throttle, and how to drive around each handling problem the setup advice found. |
+| Driving technique | What to change at each corner, in metres and km/h, against a quicker driver's lap or your own best pass, which corners vary most, how you apply and release the brake and pick up the throttle, and how to drive around each handling problem the setup advice found. |
 | Baseline setup | A starting setup for a car and track. Before proposing anything it checks whether you already have a setup in progress for that car and track, and tells you to carry on from it if so. |
 | Setups and differences | Every setup the app has seen, and a side-by-side table of how any two or more differ. |
 
@@ -908,24 +908,91 @@ The Driving technique tab is about the driver, not the car. It has two parts.
 
 **Measured from your laps** (timed laps within 5% of your best):
 
-- **Your best sections.** Each lap is cut into one section per corner. The app adds up
-  your quickest run through each section, shows how much quicker that is than your best
-  lap, and for the biggest losses says what the quicker lap did differently (braked later,
-  carried more speed, reached full throttle earlier).
+- **Against a quicker driver's lap**, when you have added one (next section): what to change
+  at each corner, in metres and km/h, ranked by the time it is worth.
+- **Against your own quickest pass**, when you have not: the same instructions, with your own
+  best pass through that corner as the target. The app no longer says "copy your quicker lap".
 - **Repeatability.** Which corners vary most from lap to lap. Until laps repeat, a setup
   change worth a tenth cannot be told apart from normal variation.
-- **Coasting.** Time on neither pedal, and where.
 - **Braking.** How long you take to reach peak pressure in big stops, whether you finish
   braking before turning in, and whether you release the pedal abruptly.
 - **Throttle.** Picking it up early and waiting on part throttle, and going back off it
   after applying it.
 - **Steering.** Repeated corrections inside a corner.
 
+There is no "you coast too much" advice any more. All six quick laps it was checked on spend 5
+to 9.5% of the lap on neither pedal, two of them more than the owner, and the old rule fired
+on every one. The slow brake build-up rule stays: the quick laps reach peak pressure in 0.11
+to 0.29 s and none of them sets it off.
+
 **Driving around what the car is doing.** For every handling finding there is a short list
 of what to try from the seat: for entry understeer, slow the car more and trail the brake;
 for exit oversteer, squeeze the throttle and take a gear higher; and so on. Use these when
 a setup change did not do what was expected, when the setting you need is at its limit, or
 in a fixed-setup series.
+
+## A quicker lap to aim at
+
+Add a lap from Garage 61 and the Driving technique tab measures you against it: "C7–C8: carry 22
+km/h more through C7, brake 14 m later. 134 km/h in the middle of C7, not 112. Build up to it, a
+few km/h each lap. Brake about 100 m before C7, not 115 m. Same on 12 of 12 laps."
+
+**Getting one.** On Garage 61 open the lap list for your car and track, open the menu beside
+Analyze and choose Export to CSV, then drop the file on the app. Pick a lap on the fixed setup
+if there is one, so the car is the same as yours. The app never contacts Garage 61. The laps
+stay in this browser: they are left out of a library export and never go into this repository.
+
+**Which lap is used.** The quickest one that is at the same track, in the same car, quicker than
+your best and within 8% of it, for a dry run. The track is matched by position on the road, not
+by name. Car names have to be the same, or one of three pairs that Garage 61 and iRacing spell
+differently; for any other the app asks first. A file whose name states another lap time than the
+lap inside is refused (one of the first seven was the Montreal lap saved under a Silverstone
+name), and so is one that covers less than 97% of the lap.
+
+**How the comparison works** (`js/analysis/coach.js`)
+
+- The lap is cut at each slow point of the quicker lap, from the lift for that corner to the
+  lift for the next, so the time a better exit gains down the straight counts for the corner.
+- What the car does by itself is taken out first. Where both cars are flat out and not cornering,
+  the app compares how hard each accelerates at the same speed, straight by straight. At least two
+  straights and three quarters of them have to agree, or it counts as nothing. Between laps of one
+  run it reads over 0.2 s in 4 of 333 pairs; where push to pass differed it had the right sign in
+  33 of 45 and never the wrong one.
+- What is left is the time in the corner. The instruction is picked by where it was lost: on the
+  way in, off the slowest point, or down the following straight.
+- The brake point is where the stop reaches 20% of its peak pressure, not the first touch. Full
+  throttle is where it stays full for 1.5 s, not the first stab. A lift after that, where the
+  quicker lap has none, is its own instruction: "stay flat through C6".
+- In linked corners the speed through the corner before the slowest one is checked too.
+- Only differences that matter are named: 5 m of brake point, 2 km/h at the slowest point, 8 m of
+  full throttle, or a corner the quicker lap takes without lifting. With three or more laps, a
+  difference on fewer than half of them is left out. Big steps say to build up to them.
+
+**Push to pass.** The Super Formula SF23 laps on Garage 61 had it on for the whole lap. In the
+owner's recordings it is unlimited in practice, not available in qualifying and 200 s in a race,
+and outside races it was used for 8 seconds in all. The app states what the car gained on the
+straights and keeps it out of the time to find.
+
+**What was checked.** Six laps, and the owner's 17 dry runs at those tracks with five or more
+clean laps. Inside a run, on the corners the app gives advice for, was the corner quicker on laps
+that did more of what it says? The control asks the same of the rest of the lap.
+
+| Instruction | Quicker corner | Control |
+| :- | :- | :- |
+| Carry more speed at the slowest point | 57 of 78 | 33 of 78 |
+| Carry more speed through a linked corner | 10 of 11 | 6 of 11 |
+| Full throttle earlier | 21 of 29 | 12 of 29 |
+| Brake later | 17 of 28 | 14 of 28 |
+
+So speed can be rated high; throttle and braking are medium at most. Part of the speed result is
+arithmetic, since a slow point driven faster takes less time. "Coast less", "brake harder" and
+"do not brake" did not go with time, so they are not given.
+
+**Limits.** The file holds no fuel load, track temperature or setup. A target from one lap shows
+what one driver did, not the only way. The times are what the difference is worth, not what the
+next lap will gain. The gain on the straights also holds wind and tows, not only the car. Where a
+corner starts can move by up to 8 m with the runs loaded, so distances are rounded to 5 m. Speeds
+are in km/h whatever unit is chosen.
 
 ## Your line through each corner
 
@@ -1188,7 +1255,7 @@ shown first, and no preamble.
    what you want to try" opens from one line: "Felt something different, or want to try a
    change of your own?"
 
-**Driving technique** has the same shape: the laps compared and your best sections, "On the
+**Driving technique** has the same shape: the laps compared and the lap you are aiming at, "On the
 next lap" with at most three things to try, each leading with the action and what it is worth
 in seconds, one closing line, then "Driving around the car", "Tyre temperatures" and "How these
 are measured" closed. Nothing shown before the change was removed; it is one click away.
@@ -1771,6 +1838,7 @@ tasks on Sonnet, lookups on Haiku) and a record of the tasks delegated so far.
                           hold up lap by lap (steady.js), ground strikes
                           (ground.js), baseline
     js/io/recorder.js     talks to the iRacing recorder on this PC
+    js/io/garage61.js     reads a lap exported from Garage 61 and matches it to a run
     recorder/             the iRacing recorder (PowerShell, Windows), with a built-in self-test
     js/store/folders.js   watched folders, the file index, where you left off
     js/store/library.js   browser-side setup and session library

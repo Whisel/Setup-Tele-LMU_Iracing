@@ -48,8 +48,38 @@
 
   function conf(n) { return n >= 5 ? 'high' : n >= 3 ? 'medium' : 'low'; }
 
-  function analyse(session, an) {
-    const out = { laps: [], items: [], metrics: {}, ideal: null, notes: [] };
+  const upper = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+  function coached(out, session, laps, grids, best, corners, target, lapWord) {
+    const g = grids[best], r = target ? STA.garage61.grid(target, g.n, session.trackLen) : null, c = STA.coach.advise(grids, best, corners, r, target && !target.whole ? target.upTo : null);
+    if (target) out.target = { time: target.time, car: target.car, gap: laps[best].time - target.time, straights: c.pull.total, corners: c.driver, table: c.table, whole: target.whole };
+    if (target) straights(out, session, g, r, c);
+    for (const x of c.items) {
+      const parts = [x.lead].concat(x.next || []);
+      out.items.push({
+        id: 'coach-' + U.slug(x.name), area: 'Corner', gain: x.gain, corners: [x.name], confidence: x.confidence, coach: true,
+        title: x.name + ': ' + x.gain.toFixed(2) + ' s ' + (target ? 'to the quicker lap' : 'to your own quickest pass'),
+        how: x.name + ': ' + parts.map((p) => p.act).join(', ') + '.',
+        detail: parts.map((p) => upper(p.say) + '.' + (p.then ? ' ' + p.then : '')).join(' ') + (x.habit && x.habit.n >= 3 ? ' Same on ' + x.habit.same + ' of ' + x.habit.n + ' laps.' : '') + (target ? '' : ' You did this on lap ' + laps[x.from].num + '.'),
+        evidence: target ? 'Your best lap against the quicker lap, metre by metre, from the lift for this corner to the lift for the next. Speed gained by the car alone on the straights is taken out.' : 'Your best lap against your quickest pass here (lap ' + laps[x.from].num + '), from the lift for this corner to the lift for the next. ' + lapWord + '.',
+      });
+    }
+  }
+
+  function straights(out, session, g, r, c) {
+    const flat = STA.coach.flat, share = (h) => { if (!h.p2p) return null; let n = 0, on = 0; for (let i = 0; i < h.n; i++) if (flat(h, i)) { n++; if (h.p2p[i] > 0.5) on++; } return n ? on / n : null; };
+    const theirs = share(r), mine = share(g), t = c.pull.total, chase = 'The gap to chase in the corners is ' + Math.max(0, c.driver).toFixed(2) + ' s.';
+    const used = theirs != null && mine != null && theirs - mine >= 0.25;
+    const short = out.target.whole ? '' : ' The file stops short of the line, so its lap time is an estimate and the last corner is left out.';
+    out.target.p2p = used ? { theirs, mine } : null;
+    if (used && t >= 0.1) out.target.note = t.toFixed(2) + ' s is the car on the straights: the quicker lap had push to pass on for ' + Math.round(theirs * 100) + '% of its full throttle, you ' + Math.round(mine * 100) + '%. Sessions differ in how much they allow, so do not count it as yours to find. ' + chase;
+    else if (t >= 0.3) out.target.note = t.toFixed(2) + ' s is the car on the straights, not your driving: a lighter tank, less wing, a tow or wind. ' + chase;
+    else if (t <= -0.3) out.target.note = 'Your car is ' + (-t).toFixed(2) + ' s quicker on the straights: the quicker lap has more wing or more fuel. ' + chase;
+    if (short) out.target.note = (out.target.note || '') + short;
+  }
+
+  function analyse(session, an, target) {
+    const out = { laps: [], items: [], metrics: {}, ideal: null, target: null, notes: [] };
     const laps = pickLaps(session), corners = session.corners || [];
     if (!laps.length || !corners.length) { out.notes.push('No complete timed lap with corners the app can find. Drive one full lap that does not pass through the pits, then load the run.'); return out; }
     session._gridCap = Math.max(session._gridCap || 14, laps.length + 8);
@@ -70,23 +100,9 @@
       const loss = scts.map((_, k) => ({ k, lost: D[best][k].time - D[mins[k]][k].time, from: mins[k] })).filter((x) => x.lost >= 0.04).sort((a, b) => b.lost - a.lost);
       out.ideal = { time: laps[best].time - gain, gain, sections: loss.map((x) => ({ corner: name(x.k), lost: x.lost, lap: laps[x.from].num })) };
       out.metrics.idealGain = +gain.toFixed(3);
-      if (gain >= 0.1 && loss.length) {
-        const why = (x) => {
-          const a = D[best][x.k], b = D[x.from][x.k], bits = [];
-          if (a.brakeAt != null && b.brakeAt != null && Math.abs(b.brakeAt - a.brakeAt) >= 4) bits.push('braked ' + Math.abs(b.brakeAt - a.brakeAt).toFixed(0) + ' m ' + (b.brakeAt > a.brakeAt ? 'later' : 'earlier'));
-          if (Math.abs(kmh(b.min - a.min)) >= 2) bits.push(Math.abs(kmh(b.min - a.min)).toFixed(0) + ' km/h ' + (b.min > a.min ? 'faster' : 'slower') + ' at the slowest point');
-          if (a.throttleAt != null && b.throttleAt != null && Math.abs(b.throttleAt - a.throttleAt) >= 4) bits.push('full throttle ' + Math.abs(b.throttleAt - a.throttleAt).toFixed(0) + ' m ' + (b.throttleAt < a.throttleAt ? 'earlier' : 'later'));
-          return name(x.k) + ' ' + sec(x.lost) + ': lap ' + laps[x.from].num + (bits.length ? ' ' + bits.join(', ') : ' was quicker');
-        };
-        out.items.push({
-          id: 'ideal', area: 'Lap time', gain, corners: loss.slice(0, 3).map((x) => name(x.k)), confidence: conf(laps.length),
-          title: 'Best sections add up to ' + U.fmtLap(laps[best].time - gain) + ' (−' + gain.toFixed(2) + ' s)',
-          detail: 'Lost on your best lap (lap ' + laps[best].num + '): ' + loss.slice(0, 3).map(why).join('; ') + '.',
-          how: 'Copy the quicker lap in ' + loss.slice(0, 2).map((x) => name(x.k)).join(', then ') + '.',
-          evidence: 'One section per corner, straight to straight. ' + lapWord + ' within 5% of your best.',
-        });
-      }
     }
+
+    if (STA.coach) coached(out, session, laps, grids, best, corners, target, lapWord);
 
     if (laps.length >= 3) {
       const spread = scts.map((_, k) => ({ k, sd: U.std(D.map((row) => row[k].time)) })).sort((a, b) => b.sd - a.sd);
@@ -105,14 +121,6 @@
     {
       const perLap = D.map((row) => row.reduce((s, o) => s + o.coast, 0)), coast = U.median(perLap), share = coast / laps[best].time;
       out.metrics.coast = +share.toFixed(4);
-      const where = scts.map((_, k) => ({ k, n: D.filter((row) => row[k].coast >= 0.3).length, t: med(k, (o) => o.coast) })).filter((x) => x.n >= half).sort((a, b) => b.t - a.t);
-      if ((share >= 0.03 || coast >= 1.5) && where.length) out.items.push({
-        id: 'coast', area: 'Pedals', gain: null, corners: where.slice(0, 4).map((x) => name(x.k)), confidence: conf(laps.length),
-        title: 'Coasting ' + sec(coast) + ' a lap (' + (share * 100).toFixed(1) + '%)',
-        detail: 'Mostly into ' + where.slice(0, 4).map((x) => name(x.k) + ' (' + sec(x.t) + ')').join(', ') + '.',
-        how: 'Stay flat to the brake point, then keep one pedal lightly on through the corner. Ignore if saving fuel.',
-        evidence: 'Both pedals under 5% above 43 km/h, median of ' + lapWord + '.',
-      });
     }
 
     {
@@ -126,7 +134,7 @@
           id: 'brake-ramp', area: 'Braking', gain: null, corners: slow.slice(0, 4).map((x) => name(x.k)), confidence: laps.length >= 3 ? 'medium' : 'low',
           title: 'Slow brake build-up (' + sec(ramp) + ' to peak)',
           detail: 'Slowest into ' + slow.slice(0, 4).map((x) => name(x.k) + ' (' + sec(x.v) + ')').join(', ') + '.',
-          how: 'Hit peak pressure straight away, then ease off as the speed drops.',
+          how: 'Hit peak pressure within 0.2 s, then ease off as the speed drops.',
           evidence: 'First brake to 90% of the stop\'s peak, stops of 40 km/h or more, median of ' + lapWord + '.',
         });
       }
@@ -169,7 +177,7 @@
         id: 'relift', area: 'Throttle', gain: null, corners: lifts.slice(0, 4), confidence: laps.length >= 3 ? 'medium' : 'low', relates: 'oversteer|exit',
         title: 'Throttle on, then off again',
         detail: 'In ' + lifts.slice(0, 4).join(', ') + '.',
-        how: 'Apply it later and more progressively. If the car still steps out, it is a setup problem.',
+        how: 'Get on the throttle later and more gradually. If the car still steps out, it is a setup problem.',
         evidence: 'Exit throttle traces, at least half of the laps.',
       });
     }

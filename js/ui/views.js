@@ -1210,19 +1210,23 @@
       ]);
     };
     const lapList = tech.laps.length ? (tech.laps.length === 1 ? 'Lap ' : 'Laps ') + capped(tech.laps.map(String), 5) + (tech.laps.length > 1 ? ' compared with each other' : '') : null;
-    const ln = A().lineFor(s), items = withLine(tech.items, ln);
+    const ln = A().lineFor(s), items = tech.target ? tech.items : withLine(tech.items, ln), tg = A().targetsFor(s), T = tech.target;
     const first = items.slice(0, 3), later = items.slice(3);
     view().appendChild(h('section', { class: 'panel' }, [
       lapList || best ? h('p', { class: 'where' }, [lapList || '', best ? (lapList ? ' · ' : '') + 'best ' : '', best ? h('b', { class: 'num', text: U.fmtLap(best) }) : null,
-        tech.ideal && tech.ideal.gain > 0 ? ' · your best sections add up to ' : '', tech.ideal && tech.ideal.gain > 0 ? h('span', { class: 'num', text: U.fmtLap(tech.ideal.time) }) : null]) : null,
+        !T && tech.ideal && tech.ideal.gain > 0 ? ' · your best sections add up to ' : '', !T && tech.ideal && tech.ideal.gain > 0 ? h('span', { class: 'num', text: U.fmtLap(tech.ideal.time) }) : null]) : null,
+      T ? h('p', { class: 'where' }, ['Quicker lap ', h('b', { class: 'num', text: U.fmtLap(T.time) }), ' · you are ', h('b', { class: 'num', text: T.gap.toFixed(2) + ' s' }), ' off: ' + T.corners.toFixed(2) + ' s in the corners, ' + T.straights.toFixed(2) + ' s on the straights']) : targetHint(s, tg),
+      T && T.note ? h('p', { class: 'hint', text: T.note }) : null,
       h('h2', { text: 'On the next lap' }),
       first.length ? h('div', { class: 'findings compact' }, first.map((x, i) => item(x, i, false)))
-        : h('p', { class: 'empty', text: tech.laps.length < 2 ? 'One timed lap is not enough to compare. Drive 3 to 5 clean laps, then load the run.' : 'Nothing stands out: laps repeat and the pedal work is clean.' }),
+        : h('p', { class: 'empty', text: !T && tech.laps.length < 2 ? 'One timed lap is not enough to compare. Drive 3 to 5 clean laps, then load the run.' : 'Nothing stands out: laps repeat and the pedal work is clean.' }),
       later.length ? more('tech-more', 'More to try (' + later.length + ')', [h('div', { class: 'findings compact' }, later.map((x, i) => item(x, i + 3, true)))]) : null,
       first.length && typical ? h('p', { class: 'finish', text: 'Then: drive 3 laps trying number 1 only, and load the run (' + minutesFor(3, typical) + ').' }) : null,
       tech.notes.length ? h('ul', { class: 'notes' }, tech.notes.map((n) => h('li', { text: n }))) : null,
     ]));
     const rest = [];
+    if (T) rest.push(more('tech-corners', 'Corner by corner against the quicker lap', [cornerTable(s, T)]));
+    if (tg.here.length || A().state.targets.length) rest.push(more('tech-targets', 'Quicker laps (' + A().state.targets.length + ')', targetList(s, tg)));
     const withTips = an.findings.map((f) => ({ f, tips: STA.technique.forFinding(f) })).filter((x) => x.tips.length);
     rest.push(more('tech-around', 'Driving around the car (' + withTips.length + ')', [
       h('p', { class: 'hint', text: 'For when a setup change did not work, the setting is at its limit, or the setup is fixed.' }),
@@ -1246,12 +1250,46 @@
     view().appendChild(h('section', { class: 'panel sections' }, rest));
   }
 
+  const HOW_TO_EXPORT = 'On Garage 61, open the lap list for this car and track, open the menu beside Analyze and choose Export to CSV. Pick a lap on the fixed setup if there is one: then the car is the same as yours.';
+  const pickTarget = () => h('button', { class: 'btn ghost', type: 'button', text: 'Add a quicker lap', onclick: () => document.getElementById('file-input').click() });
+
+  function targetHint(s, tg) {
+    if (s.meta.sim !== 'iracing' || !s.bestLap) return null;
+    const car = tg.here.find((x) => x.state === 'car' && x.ref.time < s.bestLap.time), why = tg.here[0];
+    if (car) return h('p', { class: 'where' }, ['You have a quicker lap here in another car: ' + (car.ref.car || 'car not named') + ', ' + U.fmtLap(car.ref.time) + '. ', h('button', { class: 'link', type: 'button', text: 'Compare with it anyway', onclick: () => A().allowTarget(car.ref, s) })]);
+    const text = !why ? 'These compare you with yourself. Add a quicker driver\'s lap to see where the rest of the time is.'
+      : why.state === 'slower' ? 'You are already quicker than the lap you added for this track. Add a quicker one.'
+      : why.state === 'wet' ? 'This run was not dry, so the quicker lap is not used.'
+      : why.state === 'far' ? 'The quicker lap is more than 8% faster, too far off to compare corner by corner. Add one closer to your pace.' : null;
+    return text ? h('div', { class: 'target-hint' }, [h('p', { class: 'hint', text }), pickTarget(), h('p', { class: 'hint', text: HOW_TO_EXPORT })]) : null;
+  }
+
+  function targetList(s, tg) {
+    const word = { use: 'used for this run', car: 'another car', slower: 'slower than you', wet: 'run not dry', far: 'too far off your pace' };
+    const rows = A().state.targets.map((ref) => {
+      const x = tg.here.find((q) => q.ref.id === ref.id), chosen = tg.use && tg.use.id === ref.id;
+      return { car: ref.car || 'Not named', track: ref.track || 'Not named', time: U.fmtLap(ref.time), use: !x ? 'another track' : x.state === 'use' ? (chosen ? word.use : 'spare') : word[x.state],
+        act: h('button', { class: 'link', type: 'button', text: 'Remove', 'aria-label': 'Remove the ' + U.fmtLap(ref.time) + ' lap', onclick: () => A().removeTarget(ref) }) };
+    });
+    return [h('p', { class: 'hint', text: HOW_TO_EXPORT + ' These laps stay in this browser and are left out of a library export.' }), pickTarget(),
+      rows.length ? table([{ key: 'car', label: 'Car' }, { key: 'track', label: 'Track' }, { key: 'time', label: 'Lap', num: true }, { key: 'use', label: 'This run' }, { key: 'act', label: '' }], rows) : null];
+  }
+
+  function cornerTable(s, T) {
+    const g = STA.session.lapGrid(s, s.bestLap), sp = (v) => A().speed(v).toFixed(0), unit = A().speedUnit(), both = (a, b) => (a == null && b == null ? '' : (a == null ? 'none' : a) + ' / ' + (b == null ? 'none' : b));
+    const at = (i) => (i == null ? null : Math.round(g.d[i]));
+    const rows = T.table.map((x) => ({ name: x.name, lost: U.fmtDelta(x.driver, 2), brake: both(at(x.mine.brakeAt), at(x.ref.brakeAt)), slow: sp(x.mine.min) + ' / ' + sp(x.ref.min),
+      on: both(at(x.mine.on), at(x.ref.on)), gear: both(x.mine.gear, x.ref.gear), _cls: x.driver >= 0.08 ? '' : 'muted' }));
+    return h('div', {}, [h('p', { class: 'hint', text: 'You / quicker lap. Distances are metres from the start line.' }),
+      table([{ key: 'name', label: 'Corner' }, { key: 'lost', label: 'Lost, s', num: true }, { key: 'brake', label: 'Brake at, m', num: true }, { key: 'slow', label: 'Slowest, ' + unit, num: true }, { key: 'on', label: 'Full throttle at, m', num: true }, { key: 'gear', label: 'Gear', num: true }], rows)]);
+  }
+
   function withLine(items, ln) {
     const hb = ln && ln.habits ? ln.habits.items : [];
     if (!hb.length) return items;
     const out = items.map((x) => Object.assign({}, x)), merged = new Set();
-    const ideal = out.find((x) => x.id === 'ideal');
-    if (ideal) for (const x of hb) if ((ideal.corners || []).indexOf(x.name) >= 0) { ideal.how += ' ' + x.action; merged.add(x.name); }
+    const num = (t) => +String(t).replace(/^C/, '');
+    for (const it of items) if (it.coach) for (const nm of it.corners) { const [a, b] = nm.split(',')[0].split('–').map(num); for (const x of hb) { const q = num(x.name); if (q >= a && q <= (b || a)) merged.add(x.name); } }
     for (const x of hb) {
       if (merged.has(x.name)) continue;
       out.push({ id: 'line-' + x.name, area: 'Line', gain: x.gain, corners: [x.name], confidence: x.of >= 10 ? 'medium' : 'low', title: 'Line through ' + x.name,
