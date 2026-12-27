@@ -61,7 +61,7 @@
 
   const AERO = { rearWing: true, frontAero: true, rearAeroPart: true, frontAeroPart: true, aeroTrim: true };
   const BRAKES = { brakeBias: true, brakePressure: true, abs: true, brakeDuct: true };
-  const DRIVE = { diffPreload: true, diffPower: true, diffCoast: true, tc: true };
+  const DRIVE = { diffPreload: true, diffPower: true, diffPlates: true, diffCoast: true, tc: true };
 
   function acts(change, all) {
     if (change.role === 'rearWing' || change.role === 'rearAeroPart' || change.role === 'aeroTrim') return 'SHB';

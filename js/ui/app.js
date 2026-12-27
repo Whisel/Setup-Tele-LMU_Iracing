@@ -122,7 +122,7 @@
     const merged = STA.feel.merge(an, notes);
     if (!an.pace) an.pace = STA.pace.profile(session, an.balance ? an.balance.gmax : null) || {};
     const pace = an.pace.t ? { shares: STA.pace.shares(an.pace), track: session.trackName, when: session.meta.recordedAt } : null;
-    const opts = { ideas: notes.ideas, pace, learned: know.links, lapEvidence: know.lapEvidence, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes };
+    const opts = { ideas: notes.ideas, pace, rideGain: STA.setup.rideGain(state.setups, { sim, car }), pressureFloor: STA.setup.pressureFloor(state.setups, { sim, car }), learned: know.links, lapEvidence: know.lapEvidence, trail: STA.learning.trail(state.summaries, state.setups, session), blocked: STA.library.blocked.set(sim, car), limits: STA.library.limits.map(sim, car), contested: STA.library.contested.map(sim, car), track: session.trackName, outcomes };
     return { an, merged, notes, outcomes, know, pace, opts, adv: STA.advisor.advise(merged, session.setup, opts) };
   }
 

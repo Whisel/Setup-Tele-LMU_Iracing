@@ -758,6 +758,7 @@
       try {
         const prop = STA.advisor.proposeSetup(s.setup, [x]), ps = prop.params.filter((p) => x.paramIds.indexOf(p.id) >= 0);
         const was = new Map(s.setup.params.map((p) => [p.id, p.num]));
+        if (x.change && x.change.position) return ps[0].raw;
         if (!ps.length || ps.some((p) => p.was == null || !U.isNum(p.num) || !U.isNum(was.get(p.id)) || p.num === was.get(p.id))) return null;
         return Array.from(new Set(ps.map((p) => p.raw))).join(' / ');
       } catch (e) { return null; }
@@ -804,7 +805,7 @@
               onclick: () => {
                 for (const p of s.setup.params) {
                   if (x.paramIds.indexOf(p.id) < 0) continue;
-                  STA.library.limits.add(sim, car, Object.assign({ paramId: p.id, dir: x.dir, num: U.isNum(p.num) ? p.num : null, raw: p.raw, label: p.section + ' / ' + p.label }, linkedAt(s.setup, p, x.dir)));
+                  STA.library.limits.add(sim, car, Object.assign({ paramId: p.id, dir: p.flip ? (x.dir === '+' ? '-' : '+') : x.dir, num: U.isNum(p.num) ? p.num : null, raw: p.raw, label: p.section + ' / ' + p.label }, linkedAt(s.setup, p, x.dir)));
                 }
                 again();
               } })])) : null]);
@@ -814,6 +815,7 @@
         h('div', { class: 'suggestion-body' }, [
           action,
           h('p', { class: 'reason', text: reason }),
+          x.how ? h('p', { class: 'line-note', text: x.how }) : null,
           lineText ? h('p', { class: 'line-note', text: lineText }) : null,
           caveat ? tagEls([caveat]) : null,
           more((expanded ? 'open-card-' : 'card-') + x.key, 'More', [
@@ -1171,6 +1173,7 @@
     const count = [groups.size ? groups.size + ' built in' : null, mine.length ? mine.length + ' yours' : null].filter(Boolean).join(', ') || 'none yet';
     return more('limits', 'Limits for the ' + car + ' (' + count + ')', [
       sim === 'lmu' ? h('p', { class: 'hint', text: 'LMU recordings carry every setting\'s range, so the advice already stops at them. Add only rules the sim does not enforce.' })
+        : adv.car && !adv.car.url ? h('p', { class: 'hint', text: 'From the notes in iRacing\'s own setup files for the ' + adv.car.name + ' unless marked. A limit you add replaces the built-in one.' })
         : adv.car ? h('p', { class: 'hint' }, ['From ', h('a', { href: adv.car.url, target: '_blank', rel: 'noopener', text: 'iRacing\'s manual for the ' + adv.car.name }), ' unless marked. A limit you add replaces the built-in one.'])
         : h('p', { class: 'hint', text: 'None built in for this car. Add the ones you know.' }),
       groups.size ? h('ul', { class: 'plain' }, Array.from(groups.values()).map((g) => h('li', {}, [h('b', { text: g.label + ': ' }), g.text + ' (' + g.src + ')']))) : null,

@@ -12,10 +12,13 @@
    Compact form: 'role:axle:min:max[:unit][@condition]'
      role  rh ride height (mm unless unit given), arb, spr spring rate (N/mm), lsc/hsc
            low/high-speed compression, lsr/hsr low/high-speed rebound, tc, abs, wing,
-           diffp differential lock on power
+           diffp differential friction plates, press cold tyre pressure (kPa)
      axle  f, r, or a (both)
      min/max  blank when the manual gives only one side
      @nord    applies only at the Nürburgring Nordschleife
+     bars     positions of the front and rear anti-roll bar from softest to stiffest, where
+              they are not in number order (from the notes stored in iRacing's setup files)
+     notes    values those notes advise: not a limit, only where lowering stops being offered
 
    Linked limits: a limit that depends on another setting, e.g. on the Super Formula SF23
    the highest front flap angle depends on the rear wing angle. They are kept as points,
@@ -37,6 +40,7 @@
     ['Super Formula SF23', 'super formula sf ?23|\\bsf ?23\\b', M + '2024/04/Super-Formula-SF23_V4.pdf', '', '',
       [{ role: 'frontAero', axle: 'front', dir: '+', by: 'rearWing', points: [[18.5, 24]] }]],
     ['FIA F4', '\\bf4\\b', M + '2024/04/FIA-F4-Manual-V3.pdf', 'rh:f:20:,rh:r:30:40,spr:a:88:175,arb:a:1:5,lsc:a:1:10,lsr:a:1:10'],
+    ['Ray FF1600', '\\bray\\b.*1600|raygr22|ray gr22', null, '', '', null, null, 'press:a:124:'],
     ['Formula Vee', 'formula vee|\\bvee\\b', M + '2023/10/Formula-Vee-Manual.pdf', 'rh:f:25.4:,rh:r:114:152'],
     ['Acura ARX-06 GTP', 'arx 06|arx06', M + '2025/01/Acura-ARX-06-GTP-V2.pdf', 'arb:a::5'],
     ['Acura NSX EVO22 GT3', '\\bnsx\\b', M + '2024/12/Acura-GT3_Manual_V2.pdf', 'arb:f:1:8,arb:r:1:5,tc:a:1:12,abs:a:1:12,' + FOUR(1, 16) + ',' + NORD],
@@ -69,7 +73,7 @@
     ['Mercedes-AMG GT3 2020', 'amg gt3 2020|amg gt3 evo', M + '2026/09/Mercedes-AMG-GT3-2020-Manual_V10.pdf', FOUR(0, 11) + ',' + NORD],
     ['Mercedes-AMG GT3', 'amg gt3', M + '2023/10/UM-Mercedes-AMG-GT3-Manual-V2.pdf', 'rh:f:50:,rh:r:50:92.5,tc:a:1:12,abs:a:1:12,' + FOUR(1, 8)],
     ['Porsche 718 Cayman GT4', 'cayman', M + '2024/07/Porsche-718-Cayman-GT4-Manual-V5.pdf', 'arb:r:1:7,abs:a:0:11,tc:a:0:11,' + GT4_DAMP(18, 18)],
-    ['Porsche 911 GT3 Cup (992.2)', '992 2', M + '2026/01/Porsche-Cup-992.2-V1.pdf', 'rh:f:72:,rh:r:106:'],
+    ['Porsche 911 GT3 Cup (992.2)', '992 2', M + '2026/01/Porsche-Cup-992.2-V1.pdf', 'rh:f:72:,rh:r:106:', '', null, { front: [1, 2, 3, 4, 7, 5, 6], rear: [1, 2, 3, 4, 5, 7, 6] }],
     ['Porsche 911 GT3 R (992)', 'gt3 r.*992|992.*gt3 r', M + '2024/09/Porsche-911-GT3-R-992_V2.pdf', 'diffp:a:4:'],
     ['Porsche 911 GT3 R', '911 gt3 r\\b', M + '2023/10/UM-Porsche-911-GT3-R.pdf', 'rh:f:50:,rh:r:50:87.5,spr:a:200:400,' + FOUR(-24, 0) + ',tc:a:0:11,abs:a:0:11'],
     ['Porsche Mission R', 'mission r', M + '2023/09/Porsche-Mission-R-real-Manual-V5-1.pdf', 'arb:f:1:3,arb:r:1:7'],
@@ -80,8 +84,8 @@
     ['NASCAR Craftsman Trucks', 'nascar.*truck|silverado|tundra trd|f150', M + '2024/05/NASCAR-Trucks-Manual-V6.pdf', 'rh:r:100:110'],
   ];
 
-  const ROLE_OF = { rh: 'rideHeight', arb: 'arb', spr: 'spring', lsc: 'slowBump', hsc: 'fastBump', lsr: 'slowRebound', hsr: 'fastRebound', tc: 'tc', abs: 'abs', wing: 'rearWing', diffp: 'diffPower' };
-  const UNIT_OF = { rh: 'mm', spr: 'N/mm' };
+  const ROLE_OF = { rh: 'rideHeight', arb: 'arb', spr: 'spring', lsc: 'slowBump', hsc: 'fastBump', lsr: 'slowRebound', hsr: 'fastRebound', tc: 'tc', abs: 'abs', wing: 'rearWing', diffp: 'diffPlates', press: 'pressure' };
+  const UNIT_OF = { press: 'kPa', rh: 'mm', spr: 'N/mm' };
 
   function parseSpec(spec, src) {
     return spec.split(',').filter(Boolean).map((item) => {
@@ -92,15 +96,23 @@
     });
   }
 
-  const CARS = IRACING.map(([name, pattern, url, manual, driver, links]) => ({
+  const CARS = IRACING.map(([name, pattern, url, manual, driver, links, bars, notes]) => ({
     sim: 'iracing', name, re: new RegExp(pattern), url,
-    limits: parseSpec(manual || '', 'manual').concat(parseSpec(driver || '', 'driver')),
-    links: links || [],
+    limits: parseSpec(manual || '', 'manual').concat(parseSpec(driver || '', 'driver'), parseSpec(notes || '', 'notes')),
+    links: links || [], bars: bars || null,
   }));
 
   function forCar(sim, carName) {
     const slug = U.slug(carName);
     return CARS.find((c) => c.sim === sim && c.re.test(slug)) || null;
+  }
+
+  function orders(setup) {
+    const car = forCar(setup.sim, setup.car);
+    for (const p of setup.params) {
+      const list = car && car.bars && p.role === 'arb' && U.isNum(p.num) ? car.bars[p.axle] : null;
+      if (list && list.indexOf(p.num) >= 0) p.order = list; else delete p.order;
+    }
   }
 
   function toUnit(v, from, to) {
@@ -109,6 +121,7 @@
       const mm = from === 'in' ? v * 25.4 : v;
       return t === 'mm' ? mm : t === 'cm' ? mm / 10 : t === 'm' ? mm / 1000 : t === 'in' || t === '"' ? mm / 25.4 : null;
     }
+    if (from === 'kPa') return t === 'kpa' ? v : t === 'psi' ? v / 6.894757 : t === 'bar' ? v / 100 : null;
     if (from === 'N/mm') return t === 'n/mm' ? v : t === 'lb/in' || t === 'lbs/in' ? v * 5.710147 : null;
     if (from === '') return t === '' || t === 'click' || t === 'deg' || t === '°' ? v : null;
     return t === String(from).toLowerCase() ? v : null;
@@ -169,7 +182,7 @@
         if (L.min != null && lo == null || L.max != null && hi == null) continue;
         const span = lo != null && hi != null ? hi - lo : Math.max(1, Math.abs(lo != null ? lo : hi) * 0.5);
         if (L.unit === '' && ((lo != null && p.num < lo - 0.6 * span) || (hi != null && p.num > hi + 0.6 * span))) continue;
-        const src = L.src === 'driver' ? 'reported by a driver' : L.track ? 'iRacing manual, Nordschleife only' : 'from the iRacing manual';
+        const src = L.src === 'notes' ? 'advised at most tracks in iRacing’s setup notes for this car' : L.src === 'driver' ? 'reported by a driver' : L.track ? 'iRacing manual, Nordschleife only' : 'from the iRacing manual';
         if (lo != null && p.loSrc !== 'set by you' && (p.lo == null || lo > p.lo)) { p.lo = lo; p.loSrc = src; }
         if (hi != null && p.hiSrc !== 'set by you' && (p.hi == null || hi < p.hi)) { p.hi = hi; p.hiSrc = src; }
       }
@@ -182,11 +195,11 @@
     for (const p of (setup && setup.params) || []) {
       if (!U.isNum(p.num)) continue;
       const eps = 1e-6 + Math.abs(p.num) * 1e-4;
-      if (p.lo != null && p.num < p.lo - eps) out.push({ p, side: 'below', bound: p.lo, src: p.loSrc });
+      if (p.lo != null && p.num < p.lo - eps && !/^advised/.test(p.loSrc)) out.push({ p, side: 'below', bound: p.lo, src: p.loSrc });
       else if (p.hi != null && p.num > p.hi + eps) out.push({ p, side: 'above', bound: p.hi, src: p.hiSrc });
     }
     return out;
   }
 
-  STA.carLimits = { CARS, forCar, apply, violations, toUnit, linkOf };
+  STA.carLimits = { orders, CARS, forCar, apply, violations, toUnit, linkOf };
 })(typeof window !== 'undefined' ? window : globalThis);

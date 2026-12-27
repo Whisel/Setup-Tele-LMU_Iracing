@@ -442,8 +442,9 @@ telemetry and the setup that was on the car.
 **Setups on their own.** LMU setup files (`.svm`, in `UserData\player\Settings\<track>`)
 can be dropped in directly. Adding the folder to the Library reads the setup out of every
 `.svm`, `.ibt` and `.duckdb` file in it without loading the telemetry, which is the quickest
-way to fill the setup library. iRacing `.sto` files are encrypted and this app does not read or write them; load an `.ibt` recorded with that
-setup instead. Telemetry recording is off until you press Alt+L, and the telemetry folder
+way to fill the setup library. The values in an iRacing `.sto` file are encrypted and this app
+does not read or write them; load an `.ibt` recorded with that setup instead, which carries every
+one of them (see "What iRacing's setup files hold"). Telemetry recording is off until you press Alt+L, and the telemetry folder
 does not exist until the first recording.
 
 ## How the setup advice works
@@ -489,7 +490,7 @@ setup that was on the car.
 - **"Not possible on this car".** This is the fourth reason in the contest menu. LMU reports each setting's range, so the app knows its
   limits. iRacing does not, so there the app only knows a limit when the value itself says
   so (a bar that reads "Disconnected", a setting at zero) or when it is built in: a
-  differential's lock on power, set as a count of clutch friction faces, is never taken
+  differential's friction plates (also called clutch plates or friction faces) are never taken
   below 2. If the app still suggests something the garage will not allow, choose **Not
   possible on this car** for that suggestion. The app records the current value as the
   limit in that direction for that car, stops suggesting the change, and re-plans around
@@ -638,6 +639,76 @@ left out for the reason above. In the test suite a simulated driver who always g
 throttle too early follows the ticked changes run after run: the front bar is softened
 twice (the push mid-corner goes from 63% to nothing), traction control raised twice, rear
 toe once, and on the fourth run the app stops changing the car.
+
+## What iRacing's setup files hold
+
+Looked at on 27 December 2026: 34 setup files for 14 cars from the owner's `setups` folder.
+
+| Part | Content |
+| :- | :- |
+| 16 bytes | Four numbers: the version (3), the length, the size of the block, the size of the notes |
+| The block | The setup values, encrypted: always a multiple of 16 bytes, no 16-byte piece repeated in 4,627 |
+| The notes | Plain text (UTF-16): iRacing's own setup notes for that car, in every file but two bought ones |
+
+The encryption is left alone. It is also not needed: the setup in an `.ibt` carries every garage
+value by name. The notes are what was new. They cover ten cars and were compared with iRacing's
+manuals and with the 177 recorded setups before anything was used, because **they are not always
+right**: the Ray FF1600's say positive pushrod clicks lower the car, and in the owner's setups a
+higher pushrod offset went with a higher car every time.
+
+What changed because of them, and because of going through every setting on nine cars by name:
+
+- **Settings read as the wrong thing.** The SF23's rear third spring (written `RdSpringRate`) was
+  advised together with the corner springs, 37 times in 139 runs. A splitter height was taken for
+  a front wing, and heave dampers for corner dampers.
+- **Settings read the wrong way round.** On a differential ramp a lower angle locks more, so
+  "increase lock" is a lower coast or drive angle, and the change now says so. A bump-rubber gap
+  is the same: a smaller gap adds support.
+- **Friction plates are their own setting.** More plates lock more in both directions: more
+  understeer off the throttle, more oversteer on it (the notes for GT3 cars, and the manuals for
+  the Super Formula Lights and the SF23). Exit understeer is answered with more plates, not fewer.
+  For the drive ramp alone iRacing's two manuals disagree, so it stays a late option.
+- **Bar positions are read**: "P3" is one softer than "P4", "2-3" is softer than "2-4", and
+  "3-3" is stiffer than "2-5" because the two blades work in series and the softer one decides.
+  On the Porsche 911 Cup (992.2) the numbers are not in order of stiffness, so the order comes
+  from the notes. Arm lengths written "Position 2" are not read: the manual contradicts itself.
+- **The front heave spring moves the aero balance.** A stiffer one holds the nose up at speed,
+  which adds understeer there. That now counts as a side effect when it is offered for a front
+  that touches the ground, and a softer one is a late option for understeer in fast corners, held
+  back while the front is close to the ground.
+- **Preload** is an option for a rear that steps out on entry.
+- **Ride height names the control.** iRacing's ride height is a result, not a setting. The change
+  says which control to turn and which way, and by how much once three pairs of your setups that
+  differ only in that control agree: 1 mm of pushrod moved the SF23 by 1.00 mm and the front of
+  the Ray by 0.45 mm.
+- **Lower tyre pressure is not offered below the lowest you have run** on that car, once three
+  different setups sit at that same lowest value. It had been offered 116 times in 139 runs at
+  the lowest pressure ever used, 27 times as the first change on the Ray, for which the notes
+  advise that very pressure. iRacing does not publish a minimum for these cars, so this says "may
+  be the garage minimum". One run at a lower pressure lifts it, and so does your own idea.
+- **Wheelspin is not answered with the whole corner.** A softer rear bar or softer rear springs
+  act on the way in and in the middle too. Where the car already pushes there, they are left out
+  with that reason and the driving advice stands; elsewhere only one of the two is offered.
+
+Checked on 177 recordings (139 usable, 30 of them recorded after the earlier rules
+were written), before and after:
+
+| | Before | After |
+| :- | :- | :- |
+| Changes under Do next, per run | 1.6 | 1.5 |
+| Lower tyre pressure under Do next | 52, first 36 times | 3, first once |
+| Changes offered that push a car already understeering | 76 | 61 |
+| A change under Do next is in the other half's first three | 76% | 72% |
+| Offered changes against the stopwatch, right and wrong | 83 and 36 | 81 and 32 |
+| Changes you made, read by the app | 647 | 682 |
+
+- **It is not shown to be quicker.** The stopwatch score is the same within chance. On the new
+  tracks the advice was right 28 times and wrong 9 before and after, and doing the opposite of it
+  was followed by a faster run more often still, because a driver gets faster run by run.
+- **It is a little less steady**, because a suggestion that was the same every time, and could not
+  be carried out, is gone.
+- **Assumptions that remain:** that more millimetres on the Ray's bar arm is stiffer, and that
+  blades work in series. Le Mans Ultimate files were not available for this check.
 
 ## Wings and ride height: when an aero change is not offered
 
@@ -1459,8 +1530,8 @@ guessed at.
   rear-slide measure is at its maximum in most sessions (a rear sliding for a third of the time
   near the limit), so it cannot rank one run against the next. The scale tops out at a quarter
   of the time and has not been widened yet.
-- **Settings whose direction the app cannot read are counted, not judged**: an anti-roll bar
-  written as "P3" or "2-5", a count of clutch plates, a pair of ramp angles. They share the
+- **Settings whose direction the app cannot read are counted, not judged**: an anti-roll bar arm
+  written as "Position 2" or "Med #2", a coast/drive pair of ramp angles. They share the
   credit for a run but the app learns nothing about them.
 - **"Not shown to cost time" is a statistical call, and can be wrong.** The independent
   review found that with eight findings tested, pure noise gives at least one such call in

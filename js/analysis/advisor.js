@@ -26,6 +26,7 @@
     brakeDuct: { name: 'brake ducts', t: ['Close the {a} brake ducts', 'Open the {a} brake ducts'], by: '1 step', index: true },
     diffPreload: { name: 'differential preload', t: ['Increase differential preload', 'Reduce differential preload'], by: '1 step', index: true },
     diffPower: { name: 'differential lock on power', t: ['Increase differential lock on power', 'Reduce differential lock on power'], by: '1 step', index: true },
+    diffPlates: { name: 'differential friction plates', t: ['Add differential friction plates', 'Take out differential friction plates'], by: '1 step', index: true },
     diffCoast: { name: 'differential lock off power', t: ['Increase differential lock off power', 'Reduce differential lock off power'], by: '1 step', index: true },
     tc: { name: 'traction control', t: ['Raise traction control', 'Lower traction control'], by: '1 step (towards more intervention)' },
     abs: { name: 'ABS', t: ['Raise ABS', 'Lower ABS'], by: '1 step' },
@@ -46,8 +47,13 @@
   const FRONT_ONLY = { camber: 1, toe: 1, pressure: 1, frontAero: 1, slowBump: 1, slowRebound: 1, fastBump: 1, fastRebound: 1 };
 
   const o = (role, axle, dir, effect, cost) => ({ role, axle, dir, effect, cost });
+  const beside = (...a) => Object.assign(o(...a), { beside: true });
 
   const FRONT_WING_COST = 'More drag, and the front runs lower under the load: if it touches down or the wing stalls, the car pushes more. Little changes in slow corners.';
+
+  const HEAVE_FRONT = 'A softer front heave spring lets the downforce pull the nose lower at speed, which moves the aero balance forward.';
+  const HEAVE_LOW = 'The front runs lower at speed: only while it stays clear of the ground.';
+  const HEAVE_HOLD = 'A stiffer front heave spring holds the nose up at speed, which moves the aero balance rearward.';
 
   const RULES = {
     'understeer|entry|slow': [
@@ -56,12 +62,14 @@
       o('arb', 'front', '-', 'More front grip in roll.', 'Slower response on turn-in.'),
       o('slowBump', 'front', '-', 'Lets weight move onto the front tyres sooner as you brake and turn.', 'More dive under braking.'),
       o('toe', 'front', '-', 'Sharper initial turn-in.', 'More tyre drag and wear on the straights.'),
+      beside('diffPlates', null, '-', 'Fewer plates lock the rear axle less off the throttle, so the car turns in more easily.', 'Less stable when lifting; less drive if an inside wheel spins.'),
     ],
     'understeer|entry|fast': [
       o('frontAero', 'front', '+', 'More front downforce moves the aero balance forward for fast turn-in.', FRONT_WING_COST),
       o('rearWing', 'rear', '-', 'Moves aero balance forward and cuts drag.', 'Less rear stability in fast corners and under braking.'),
       o('rideHeight', 'front', '-', 'More rake moves aero balance forward.', 'Front may touch the ground under braking.'),
       o('arb', 'front', '-', 'More front grip in roll.', 'Slower response.'),
+      o('thirdSpring', 'front', '-', HEAVE_FRONT, HEAVE_LOW),
     ],
     'understeer|mid|slow': [
       o('arb', 'front', '-', 'More mechanical front grip mid-corner.', 'Slower change of direction.'),
@@ -76,11 +84,13 @@
       o('rearWing', 'rear', '-', 'Moves aero balance forward and cuts drag.', 'Less rear grip in every fast corner.'),
       o('rideHeight', 'rear', '+', 'More rake moves aero balance forward.', 'Less rear stability.'),
       o('arb', 'front', '-', 'More front grip in roll.', 'Slower response.'),
+      o('thirdSpring', 'front', '-', HEAVE_FRONT, HEAVE_LOW),
     ],
     'understeer|exit|slow': [
       o('arb', 'rear', '+', 'Moves roll stiffness rearward so the front keeps its grip on throttle.', 'Less traction.'),
       o('slowRebound', 'front', '-', 'Lets the front extend so its tyres stay in contact as weight moves rearward.', 'Less platform control. Depends on the car: some guides say the opposite.'),
       o('diffPreload', null, '+', 'More preload helps the rear axle turn the car as the power goes on.', 'More understeer off the throttle on the way in; can snap if the throttle is abrupt.'),
+      beside('diffPlates', null, '+', 'More plates lock the rear axle more on the throttle, which helps turn the car on the way out.', 'More understeer off the throttle on the way in; can snap if the throttle is abrupt.'),
       o('diffPower', null, '-', 'On some cars less lock under power stops the rear axle pushing the car straight on.', 'Depends on the car: on others it adds understeer on the throttle. More inside-wheel spin.'),
     ],
     'understeer|exit|fast': [
@@ -94,12 +104,15 @@
       o('engineBraking', null, '-', 'Less engine drag on the rear axle when you lift.', 'Slightly longer braking distances.'),
       o('slowRebound', 'rear', '-', 'Keeps the rear tyres loaded as weight moves forward.', 'More pitch.'),
       o('toe', 'rear', '+', 'Rear toe-in steadies the car on entry.', 'More drag and rear tyre heat.'),
+      beside('diffPreload', null, '+', 'More preload keeps the rear axle tied together as you lift or trail the brakes, when the engine is neither driving nor braking it.', 'More understeer off the throttle; a little more oversteer as the power goes on.'),
       o('arb', 'front', '+', 'Moves roll stiffness forward.', 'Less front grip mid-corner.'),
+      beside('diffPlates', null, '+', 'More plates lock the rear axle more off the throttle, which steadies the rear.', 'More entry understeer; more oversteer on the throttle.'),
     ],
     'oversteer|entry|fast': [
       o('rearWing', 'rear', '+', 'More rear downforce for fast turn-in and braking.', 'More drag.'),
       o('brakeBias', null, '+', 'Steadies the rear under braking.', 'Risk of front locking.'),
       o('rideHeight', 'rear', '-', 'Less rake moves aero balance rearward.', 'Less front bite.'),
+      o('thirdSpring', 'front', '+', HEAVE_HOLD, 'Less grip at the front over bumps.'),
     ],
     'oversteer|mid|slow': [
       o('arb', 'rear', '-', 'More mechanical rear grip mid-corner.', 'More understeer.'),
@@ -112,12 +125,14 @@
       o('rearWing', 'rear', '+', 'More rear downforce.', 'More drag.'),
       o('rideHeight', 'rear', '-', 'Less rake moves aero balance rearward.', 'Less front bite.'),
       o('arb', 'rear', '-', 'More rear grip in roll.', 'More understeer.'),
+      o('thirdSpring', 'front', '+', HEAVE_HOLD, 'Less grip at the front over bumps.'),
     ],
     'oversteer|exit|slow': [
       o('tc', null, '+', 'Cuts power sooner when the rear tyres start to slip.', 'Slower if set too high.'),
       o('arb', 'rear', '-', 'More rear grip as power goes down.', 'More understeer mid-corner.'),
       o('spring', 'rear', '-', 'More traction.', 'More squat.'),
       o('slowBump', 'rear', '-', 'Lets the rear squat and take load as you apply power.', 'Less platform control.'),
+      beside('diffPlates', null, '-', 'Fewer plates lock the rear axle less, which makes power oversteer more progressive.', 'More inside-wheel spin; less stable when lifting.'),
       o('diffPower', null, '-', 'Less lock makes power oversteer more progressive.', 'More inside-wheel spin.'),
       o('pressure', 'rear', '-', 'Larger rear contact patch.', 'More tyre heat on long runs.'),
     ],
@@ -129,6 +144,7 @@
       o('tc', null, '+', 'Cuts power sooner when the rear tyres start to slip. Acts only on the throttle, so the rest of the corner is untouched.', 'Slower if set too high.'),
       o('slowBump', 'rear', '-', 'Lets the rear squat and load its tyres as the power comes in. Acts only while the car settles onto the rear.', 'Less platform control.'),
       o('toe', 'rear', '+', 'Rear toe-in keeps the rear in line as the power goes down.', 'More drag and rear tyre heat; slightly calmer turn-in.'),
+      beside('diffPlates', null, '-', 'Fewer plates let the rear break away gradually instead of both tyres letting go together.', 'More inside-wheel spin; less stable when lifting.'),
       o('diffPower', null, '-', 'Less lock lets the rear break away gradually instead of both tyres letting go together.', 'More inside-wheel spin.'),
       o('camber', 'rear', '+', 'A flatter rear tyre puts more of its tread down for traction.', 'A little less rear cornering grip mid-corner.'),
       o('pressure', 'rear', '-', 'Larger rear contact patch.', 'More tyre heat on long runs.'),
@@ -149,6 +165,7 @@
       o('tc', null, '+', 'Cuts power when the driven tyres slip.', 'Slower if set too high.'),
       o('arb', 'rear', '-', 'More rear grip under power.', 'More mid-corner understeer.'),
       o('spring', 'rear', '-', 'More traction.', 'More squat.'),
+      beside('diffPlates', null, '+', 'Drives both wheels when one spins.', 'More oversteer on the throttle and more understeer off it.'),
       o('diffPower', null, '+', 'Drives both wheels when one spins.', 'More exit understeer; can snap if both break away.'),
       o('pressure', 'rear', '-', 'Larger contact patch.', 'More heat.'),
     ],
@@ -181,7 +198,7 @@
 
   function ruleFor(f) {
     if (f.kind === 'oversteer' && f.phase === 'exit' && f.cause === 'power' && f.band !== 'high') return RULES['oversteer|exit|power'];
-    if ((f.kind === 'wheelspin' || f.kind === 'traction') && f.withSlide) return RULES[f.kind].filter((x) => !(x.role === 'diffPower' && x.dir === '+'));
+    if ((f.kind === 'wheelspin' || f.kind === 'traction') && f.withSlide) return RULES[f.kind].filter((x) => !((x.role === 'diffPower' || x.role === 'diffPlates') && x.dir === '+'));
     if (f.kind === 'understeer' || f.kind === 'oversteer') {
       const speed = f.band === 'high' ? 'fast' : 'slow';
       const offPower = f.kind === 'oversteer' && f.phase === 'mid' && (f.cause === 'braking' || f.cause === 'lift');
@@ -204,12 +221,13 @@
     'toe|front': [0.4, 0.1, 0], 'toe|rear': [0.4, 0.2, 0.5],
     'slowBump|front': [0.4, 0, 0], 'slowBump|rear': [-0.3, 0, -0.5],
     'slowRebound|front': [0, 0, 0.3], 'slowRebound|rear': [-0.4, 0, 0],
-    'brakeBias|': [0.7, 0, 0], 'diffCoast|': [0.7, 0.2, 0], 'diffPreload|': [0.4, 0.2, -0.25],
+    'brakeBias|': [0.7, 0, 0], 'diffCoast|': [0.7, 0.2, 0], 'diffPreload|': [0.4, 0.2, -0.25], 'diffPlates|': [0.5, 0.2, -0.4],
+    'thirdSpring|front': [0.3, 0.4, 0.3], 'thirdSpring|rear': [-0.3, -0.4, -0.3],
     'engineBraking|': [-0.5, 0, 0],
   };
   const PH = ['entry', 'mid', 'exit'], BD = ['low', 'medium', 'high'];
   const PH_WHERE = { entry: 'on corner entry', mid: 'mid-corner', exit: 'on corner exit' };
-  const AERO_ROLE = { rearWing: 1, frontAero: 1 };
+  const AERO_ROLE = { rearWing: 1, frontAero: 1, thirdSpring: 1 };
   const REACH = { mech: { low: 1, medium: 1, high: 0.4 }, aero: { low: 0, medium: 0.6, high: 1 } };
   const shiftOf = (role, axle, dir) => { const v = SHIFT[role + '|' + (axle || '')]; return v ? v.map((x) => x * (dir === '+' ? 1 : -1)) : null; };
 
@@ -238,7 +256,7 @@
     return st;
   }
 
-  const PLACE = 0.9, LEAD_KEEP = 0.3;
+  const PLACE = 0.9, LEAD_KEEP = 0.3, BROAD_PUSH = 0.15;
   function harmOf(role, axle, dir, f, st, any) {
     const sh = shiftOf(role, axle, dir);
     if (!sh || !st) return null;
@@ -261,12 +279,23 @@
     return worst;
   }
 
+  function rideHow(setup, axle, delta, gains) {
+    if (setup.sim !== 'iracing' || !delta) return null;
+    const c = SU().rideControl(setup, axle);
+    if (!c) return null;
+    const p = c.params[0], gain = gains && gains[axle], g = gain && gain.id === p.id && Math.sign(gain.gain) === c.sign ? gain.gain : null;
+    const up = Math.sign(delta) === c.sign, name = p.label.toLowerCase(), unit = p.unit ? ' ' + p.unit : '';
+    if (g == null || !/^mm$/i.test(p.unit) || !SU().byRole(setup, 'rideHeight', axle).every((q) => /^mm$/i.test(q.unit))) return 'In the garage: ' + (up ? 'raise' : 'lower') + ' the ' + axle + ' ' + name + ' (now ' + p.raw.trim() + ').';
+    const move = Math.round(delta / g * 2) / 2 || Math.sign(delta / g) * 0.5;
+    return 'In the garage: ' + axle + ' ' + name + ' ' + p.raw.trim() + ' → about ' + (p.num + move).toFixed(1) + unit + '. In your setups 1 mm there moved the ' + axle + ' ' + Math.abs(g).toFixed(2) + ' mm.';
+  }
+
   const SLOW_SHARE = 0.67, GROUND_FULL = 0.8;
   function aeroHold(role, axle, dir, f, analysis) {
     const all = (analysis && analysis.findings) || [], ride = (analysis && analysis.ride) || null;
-    const lowered = role === 'frontAero' && dir === '+' ? 'front' : role === 'rearWing' && dir === '+' ? 'rear' : role === 'rideHeight' && dir === '-' ? axle : null;
+    const lowered = role === 'frontAero' && dir === '+' ? 'front' : role === 'rearWing' && dir === '+' ? 'rear' : (role === 'rideHeight' || role === 'thirdSpring') && dir === '-' ? axle : null;
     const touch = lowered ? all.find((x) => x.kind === 'bottoming' && x.axle === lowered) : null;
-    if (touch && (role === 'rideHeight' || touch.felt || touch.agreed || sevOf(touch) >= GROUND_FULL)) {
+    if (touch && (role === 'rideHeight' || role === 'thirdSpring' || touch.felt || touch.agreed || sevOf(touch) >= GROUND_FULL)) {
       const share = ride ? ride[lowered + 'LowShare'] : null, seen = share != null ? ' (under 4 mm for ' + (share * 100).toFixed(1) + '% of the lap)' : '';
       const here = 'the ' + lowered + ' is already close to the ground' + seen;
       return role === 'frontAero' ? here + '. More front downforce pushes it lower, where the wing or the floor can stall and the car pushes more. Hold the front up first'
@@ -289,22 +318,27 @@
     const R = ROLE[role], sign = dir === '+' ? 1 : -1, m = mult || 1;
     const p = params[0], unit = String(p.unit || '').toLowerCase();
     let by = R.by;
+    if (m === 1 && params.every((q) => q.flip)) by = 'one step to a ' + (dir === '+' ? (p.flip === 'gap' ? 'smaller gap' : 'lower angle') : (p.flip === 'gap' ? 'bigger gap' : 'higher angle'));
     if (m > 1) by = /^1 step/.test(R.by) ? R.by.replace('1 step', m + ' steps') : /clicks/.test(R.by) ? m * 2 + ' clicks' : R.by.replace(/(\d+(\.\d+)?)/, (x) => String(+(parseFloat(x) * m).toFixed(2)));
     const change = { by, text: titleFor(role, dir, p.axle && !R.fixedAxle && params.every((q) => q.axle === p.axle) ? p.axle : null) + ' by ' + by };
     if (R.units && U.isNum(p.num) && R.units[unit] != null) change.delta = sign * m * R.units[unit];
     else if (R.index && p.index != null && p.max != null) change.steps = sign * m * (R.indexSteps || 1);
-    else if (R.intStep && U.isNum(p.num) && !p.unit && /^\s*-?\d+\s*$/.test(p.raw)) change.delta = sign * m * R.intStep;
+    else if (role === 'arb' && params.length === 1 && /^\s*P\d+\s*$/i.test(p.raw)) change.position = sign * m;
+    else if (p.order && p.order.indexOf(p.num) >= 0) {
+      change.delta = p.order[U.clamp(p.order.indexOf(p.num) + sign * m, 0, p.order.length - 1)] - p.num;
+      return change;
+    } else if (R.intStep && U.isNum(p.num) && !p.unit && /^\s*-?\d+\s*$/.test(p.raw)) change.delta = sign * m * R.intStep;
     if (change.delta != null) {
-      let room = Infinity, bound = null;
+      let room = Infinity, bound = null, advised = false;
       for (const q of params) {
         const b = sign > 0 ? q.hi : q.lo;
         if (b == null || !U.isNum(q.num)) continue;
         const r = Math.max(0, sign * (b - q.num));
-        if (r < room) { room = r; bound = b; }
+        if (r < room) { room = r; bound = b; advised = /^advised/.test((sign > 0 ? q.hiSrc : q.loSrc) || ''); }
       }
       if (room < Math.abs(change.delta) - 1e-9) {
         change.delta = sign * room; change.cappedAt = bound;
-        change.text = change.text.replace(/ by .*$/, '') + ' to ' + +bound.toFixed(2) + (p.unit ? ' ' + p.unit : '') + ', the limit for this car';
+        change.text = change.text.replace(/ by .*$/, '') + ' to ' + +bound.toFixed(2) + (p.unit ? ' ' + p.unit : '') + (advised ? ', the value iRacing’s setup notes advise for this car' : ', the limit for this car');
       }
     }
     if (role === 'brakeBias' && change.delta == null && U.isNum(p.num) && p.num > 30 && p.num < 80) {
@@ -347,11 +381,21 @@
     if (role === 'tc' || role === 'abs') params = params.filter((p) => U.isNum(p.num)).slice(0, 1);
     const label = labelFor(role, axle);
     if (!params.length) return { params, why: label + ' (not adjustable on this car)' };
+    const was = role === 'diffPlates' && !SU().byRole(setup, 'diffPower').length ? blockKey('diffPower', axle, dir) : null;
+    if (blocked && was && blocked.has(was)) return { params: [], why: titleFor(role, dir, axle) + ' (you marked this as not possible)' };
+    if (contested && was && contested.has(was)) return { params: [], contested: true, why: titleFor(role, dir, axle) + ' (' + contestText(contested.get(was)) + ')' };
+    if (role === 'arb' && dir === '-') { const off = params.find((p) => p.index == null && /^\s*disconnected/i.test(p.raw)); if (off) return { params: [], why: label + ' (already disconnected)' }; }
     if (blocked && blocked.has(blockKey(role, axle, dir))) return { params: [], why: titleFor(role, dir, axle) + ' (you marked this as not possible)' };
     if (contested && contested.has(blockKey(role, axle, dir))) return { params: [], contested: true, why: titleFor(role, dir, axle) + ' (' + contestText(contested.get(blockKey(role, axle, dir))) + ')' };
     if ((role === 'gear' || role === 'finalDrive') && gearEnd(params, dir)) return { params: [], why: label + ' (already the ' + (dir === '-' ? 'shortest' : 'longest') + ': ' + params[0].raw + ')' };
-    const stuck = params.map((p) => SU().limitReason(p, dir, limits));
+    const floor = role === 'pressure' && dir === '-' && guard && !(guard instanceof Set) && guard.pressureFloor;
+    const stuck = params.map((p) => SU().limitReason(p, dir, limits) || (floor && floor[p.axle] && floor[p.axle].unit === p.unit && U.isNum(p.num) && p.num <= floor[p.axle].num + 0.05
+      ? p.raw.trim() + ' is the lowest you have run on this car, in ' + floor[p.axle].n + ' setups, and may be the garage minimum' : null));
     if (stuck.every(Boolean)) return { params: [], why: label + ' (' + stuck[0] + ')' };
+    if (role === 'arb' && params.length > 1) {
+      const fine = params.filter((p, i) => !stuck[i] && /^\s*P\d+\s*$/i.test(p.raw));
+      if (fine.length === 1) return { params: fine, why: null };
+    }
     return { params: params.filter((p, i) => !stuck[i]), why: null };
   }
 
@@ -561,7 +605,7 @@
       if (f.kind !== 'oversteer' || !DRIVE[f.cause] || driving.some((d) => d.cause === f.cause)) continue;
       driving.push({ finding: f.title, cause: f.cause, phase: f.phase, text: f.causeText || '', tips: DRIVE[f.cause] });
     }
-    const blocked = { blocked: (opts && opts.blocked) || null, limits: (opts && opts.limits) || null, contested: (opts && opts.contested) || null };
+    const blocked = { blocked: (opts && opts.blocked) || null, limits: (opts && opts.limits) || null, contested: (opts && opts.contested) || null, pressureFloor: (opts && opts.pressureFloor) || null };
     if (!setup) return { suggestions, skipped, exhausted, held, driving, violations: [], car: null, note: 'This file has no setup stored in it, so advice is given as findings only. Load the setup to get specific changes.' };
     const car = STA.carLimits ? STA.carLimits.apply(setup, opts && opts.track, blocked.limits) : null;
     const violations = fixViolations(setup, suggestions, byKey);
@@ -587,7 +631,8 @@
       const unavailable = [], contestedHere = [], heldHere = [];
       const tradable = f.kind === 'understeer' || f.kind === 'oversteer' || f.kind === 'wheelspin' || f.kind === 'traction';
       const keepOf = (role, axle, dir) => { const h = tradable && !f.option ? harmOf(role, axle, dir, f, st, true) : null; return h ? Math.max(0, 1 - h.w / (f.severity || 0.3)) : 1; };
-      list = list.map((x, i) => ({ x, i, v: Math.pow(PLACE, i) * keepOf(x.role, (x.axle === '@' ? f.axle : x.axle) || null, x.dir) }))
+      let place = -1;
+      list = list.map((x, i) => { if (!x.beside || place < 0) place++; return { x, i, place }; }).map(({ x, i, place: at }) => ({ x, i, v: Math.pow(PLACE, at) * keepOf(x.role, (x.axle === '@' ? f.axle : x.axle) || null, x.dir) }))
         .sort((a, b) => b.v - a.v || a.i - b.i).map((o) => o.x);
       const tooCostly = (role, axle, dir) => {
         if (!tradable || f.option) return null;
@@ -618,6 +663,16 @@
           const r = resolve(setup, opt.role, axle, opt.dir, blocked);
           if (!r.params.length) { unavailable.push(r.why); if (r.contested) contestedHere.push(r.why); if (!failedWhy) failedWhy = r.why; continue; }
           const key = opt.role + '|' + (axle || '');
+          const twin = opt.role === 'arb' ? 'spring' : opt.role === 'spring' ? 'arb' : null;
+          const onPower = twin && !f.option && (f.kind === 'wheelspin' || f.kind === 'traction' || f.cause === 'power');
+          const broad = onPower && opt.dir === (axle === 'rear' ? '-' : '+') && ['entry', 'mid'].some((ph) => BD.some((b) => st[ph].us[b] >= BROAD_PUSH));
+          if (broad) {
+            const title = titleFor(opt.role, opt.dir, axle), why = tooCostly(opt.role, axle, opt.dir) || 'acts through the whole corner, where the car already pushes, and this is only on the way out';
+            if (!heldHere.some((h) => h.title === title)) heldHere.push({ title, why, repeat: false });
+            if (!failedWhy) failedWhy = title + ' (' + why + ')';
+            continue;
+          }
+          if (onPower && suggestions.some((x) => x.role === twin && (x.axle || null) === axle && x.dir === opt.dir && !x.fix && x.findingIds.indexOf(f.id) >= 0)) continue;
           const says = f.option ? null : lapSays(lapEv, opt.role, axle, opt.dir, opts && opts.track);
           const streak = f.option ? null : againstStreak(trail, key, opt.dir);
           const kept = aeroKept.get(key);
@@ -669,6 +724,7 @@
             const share = opt.dir === '+' ? analysis.wheels.frontInside : analysis.wheels.rearInside;
             if (share >= 0.05) s.sideEffect = (s.sideEffect ? s.sideEffect + '; ' : '') + 'the inside ' + (opt.dir === '+' ? 'front' : 'rear') + ' wheel already slows or stops for ' + Math.round(share * 100) + '% of hard braking while turning in, and this puts more braking on it';
           }
+          if (opt.role === 'rideHeight') s.how = rideHow(setup, axle, change.delta, opts && opts.rideGain);
           if (says && says.proven && !streak) s.lapProven = says.proven;
           if (says && says.against) s.lapAgainst = says.text;
           else if (streak) { s.lapAgainst = streak.text; s.lapInside = streak.inside; }

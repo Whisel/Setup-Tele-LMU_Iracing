@@ -105,27 +105,27 @@ test('a change the driver marks as not possible is dropped and the next route is
 const withFaces = (n) => (y) => y.replace('DiffPreload: 80 Nm', 'DiffPreload: 80 Nm\n   ClutchFrictionFaces: ' + n);
 const exitUndersteer = [{ id: 'us', kind: 'understeer', phase: 'exit', band: 'low', title: 'Corner exit understeer', severity: 0.8, confidence: 'medium' }];
 
-test('differential lock on power is never taken below 2 friction faces', () => {
-  const at2 = setupWith(withFaces(2)), at4 = setupWith(withFaces(4));
-  const p2 = STA.setup.byRole(at2, 'diffPower')[0];
+test('friction faces are never taken below 2', () => {
+  const at2 = setupWith(withFaces(2)), at4 = setupWith(withFaces(4)), exitSlide = [{ id: 'ose', kind: 'oversteer', phase: 'exit', band: 'low', title: 'Exit oversteer', severity: 0.8, confidence: 'medium' }];
+  const p2 = STA.setup.byRole(at2, 'diffPlates')[0];
   assert.strictEqual(p2.id, 'drivetrain/differential/clutchfrictionfaces');
   assert.match(STA.setup.limitReason(p2, '-'), /already at 2, the lowest this setting goes/);
   assert.strictEqual(STA.setup.limitReason(p2, '+'), null, 'it can still be raised');
-  assert.strictEqual(STA.setup.limitReason(STA.setup.byRole(at4, 'diffPower')[0], '-'), null, 'from 4 it can still come down');
+  assert.strictEqual(STA.setup.limitReason(STA.setup.byRole(at4, 'diffPlates')[0], '-'), null, 'from 4 it can still come down');
 
-  const before = { contested: new Map([['arb|rear|+', { reason: 'none' }], ['diffPreload||+', { reason: 'none' }]]) };
-  const adv2 = STA.advisor.advise({ findings: exitUndersteer }, at2, before);
-  assert.ok(!adv2.suggestions.some((x) => x.role === 'diffPower' && x.dir === '-'));
-  assert.ok(adv2.skipped[0].items.some((i) => /Differential lock on power \(already at 2/.test(i)));
-  const adv4 = STA.advisor.advise({ findings: exitUndersteer }, at4, before);
-  assert.ok(adv4.suggestions.some((x) => x.role === 'diffPower' && x.dir === '-'), 'at 4 the reduction is offered: ' + adv4.suggestions.map((x) => x.blockKey).join(', '));
+  const before = { contested: new Map(['tc||+', 'arb|rear|-', 'arb|front|+', 'spring|rear|-', 'slowBump|rear|-', 'spring|front|+'].map((k) => [k, { reason: 'none' }])) };
+  const adv2 = STA.advisor.advise({ findings: exitSlide }, at2, before);
+  assert.ok(!adv2.suggestions.some((x) => x.role === 'diffPlates' && x.dir === '-'));
+  assert.ok(adv2.skipped[0].items.some((i) => /Differential friction plates \(already at 2/.test(i)));
+  const adv4 = STA.advisor.advise({ findings: exitSlide }, at4, before);
+  assert.ok(adv4.suggestions.some((x) => x.role === 'diffPlates' && x.dir === '-'), 'at 4 the reduction is offered: ' + adv4.suggestions.map((x) => x.blockKey).join(', '));
 });
 
 test('exit understeer: bar first, the differential last, and preload goes up, not down', () => {
   const adv = STA.advisor.advise({ findings: exitUndersteer }, setupWith(withFaces(4)));
   assert.deepStrictEqual(adv.suggestions.map((x) => x.blockKey), ['arb|rear|+', 'diffPreload||+']);
   assert.ok(!adv.suggestions.some((x) => x.role === 'diffPreload' && x.dir === '-'));
-  assert.deepStrictEqual(STA.advisor.RULES['understeer|exit|slow'].map((o) => o.role + o.dir), ['arb+', 'slowRebound-', 'diffPreload+', 'diffPower-']);
+  assert.deepStrictEqual(STA.advisor.RULES['understeer|exit|slow'].map((o) => o.role + o.dir), ['arb+', 'slowRebound-', 'diffPreload+', 'diffPlates+', 'diffPower-']);
   assert.deepStrictEqual(STA.advisor.shiftOf('diffPreload', null, '+'), [0.4, 0.2, -0.25]);
 });
 

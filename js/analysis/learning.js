@@ -112,7 +112,8 @@
       if (!pb || pa.derived || !pa.role || !AD().ROLE[pa.role]) continue;
       let d = null;
       if (GEARING[pa.role]) { const x = gearLength(pa), y = gearLength(pb); if (x != null && y != null) d = y - x; }
-      else if (U.isNum(pa.num) && U.isNum(pb.num) && String(pa.unit).toLowerCase() === String(pb.unit).toLowerCase()) d = pb.num - pa.num;
+      else if (pa.role === 'arb' && pa.index == null) { const x = STA.setup.amount(pa), y = STA.setup.amount(pb); if (x != null && y != null) d = y - x; }
+      else if (U.isNum(pa.num) && U.isNum(pb.num) && String(pa.unit).toLowerCase() === String(pb.unit).toLowerCase()) d = STA.setup.amount(pb) - STA.setup.amount(pa);
       else if (pa.index != null && pb.index != null) d = pb.index - pa.index;
       else if (TEXT_LEVEL[pa.role]) { const x = level(pa), y = level(pb); if (x != null && y != null) d = y - x; }
       if (!d || Math.abs(d) < 1e-9) continue;

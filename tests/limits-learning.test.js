@@ -19,7 +19,7 @@ test('car limits: the right entry is found from the sim\'s car name, and unknown
   assert.strictEqual(L.forCar('iracing', 'Super Formula SF23 - Honda').name, 'Super Formula SF23');
   assert.strictEqual(L.forCar('iracing', 'Test GT3'), null);
   assert.strictEqual(L.forCar('lmu', 'BMW M4 GT3'), null, 'LMU carries its own ranges in the recording');
-  for (const c of L.CARS) { assert.ok(c.limits.length + c.links.length >= 1, c.name); assert.match(c.url, /^https:\/\/s100\.iracing\.com\//); assert.ok(c.limits.every((x) => x.role && (x.min != null || x.max != null)), c.name); }
+  for (const c of L.CARS) { assert.ok(c.limits.length + c.links.length >= 1, c.name); if (c.name !== 'Ray FF1600') assert.match(c.url, /^https:\/\/s100\.iracing\.com\//); assert.ok(c.limits.every((x) => x.role && (x.min != null || x.max != null)), c.name); }
 });
 
 test('Super Formula Lights: front ride height is never taken above 20 mm', () => {

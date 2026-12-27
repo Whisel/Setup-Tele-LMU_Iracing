@@ -35,7 +35,7 @@ const analysisFor = (s, goal) => { const c = STA.stint.compare(s); const g = goa
     summaries.push(summary);
     const know = L.knowledge(summaries, setups, { sim: s.meta.sim, car: s.meta.car });
     const pace = an.pace.t ? { shares: STA.pace.shares(an.pace), track: s.trackName, when: s.meta.recordedAt } : null;
-    const adv = AD.advise(an, s.setup, { pace, learned: know.links, lapEvidence: know.lapEvidence, trail: L.trail(summaries, setups, s), track: s.trackName, outcomes: know.stats });
+    const adv = AD.advise(an, s.setup, { pace, learned: know.links, lapEvidence: know.lapEvidence, trail: L.trail(summaries, setups, s), track: s.trackName, outcomes: know.stats, rideGain: STA.setup.rideGain ? STA.setup.rideGain(setups, { sim: s.meta.sim, car: s.meta.car }) : null, pressureFloor: STA.setup.pressureFloor ? STA.setup.pressureFloor(setups, { sim: s.meta.sim, car: s.meta.car }) : null });
     console.log('\n#### ' + f.split('/').pop().replace(prefix + '_', '') + ' | ' + an.lapNums.length + ' laps analysed | best ' + summary.bestLap.toFixed(3) + ' median ' + (summary.medianLap || 0).toFixed(3) + ' | fuel avg ' + summary.fuelAvg);
     if (line) console.log(line);
     console.log('   FINDINGS: ' + an.findings.slice(0, 7).map((x) => x.id + ' ' + STA.cost.weightOf(x).toFixed(2) + (x.cost && x.cost.verdict !== 'unknown' ? '[' + x.cost.verdict + ']' : '')).join(', '));
